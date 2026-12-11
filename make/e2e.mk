@@ -206,9 +206,10 @@ define e2e_patch_gateway
 		sleep 2; \
 	done
 	@$(call log_info, Patching gateway-default in $(1) with /tmp volume)
-	@$(E2E_KUBECTL) patch deployment gateway-default -n $(1) \
-		--type='json' \
-		-p='[{"op":"add","path":"/spec/template/spec/volumes/-","value":{"name":"tmp","emptyDir":{}}},{"op":"add","path":"/spec/template/spec/containers/0/volumeMounts/-","value":{"name":"tmp","mountPath":"/tmp"}}]'
+	@container_name=$$($(E2E_KUBECTL) get deployment gateway-default -n $(1) -o jsonpath='{.spec.template.spec.containers[0].name}') && \
+	$(E2E_KUBECTL) patch deployment gateway-default -n $(1) \
+		--type='strategic' \
+		-p="{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"tmp\",\"emptyDir\":{}}],\"containers\":[{\"name\":\"$$container_name\",\"volumeMounts\":[{\"name\":\"tmp\",\"mountPath\":\"/tmp\"}]}]}}}}"
 endef
 
 # ---------------------------------------------------------------------------
@@ -258,9 +259,10 @@ define e2e_mc_patch_gateway
 		sleep 2; \
 	done
 	@$(call log_info, Patching gateway-default in $(2) with /tmp volume)
-	@kubectl --context $(1) patch deployment gateway-default -n $(2) \
-		--type='json' \
-		-p='[{"op":"add","path":"/spec/template/spec/volumes/-","value":{"name":"tmp","emptyDir":{}}},{"op":"add","path":"/spec/template/spec/containers/0/volumeMounts/-","value":{"name":"tmp","mountPath":"/tmp"}}]'
+	@container_name=$$(kubectl --context $(1) get deployment gateway-default -n $(2) -o jsonpath='{.spec.template.spec.containers[0].name}') && \
+	kubectl --context $(1) patch deployment gateway-default -n $(2) \
+		--type='strategic' \
+		-p="{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"tmp\",\"emptyDir\":{}}],\"containers\":[{\"name\":\"$$container_name\",\"volumeMounts\":[{\"name\":\"tmp\",\"mountPath\":\"/tmp\"}]}]}}}}"
 endef
 
 # ---------------------------------------------------------------------------
