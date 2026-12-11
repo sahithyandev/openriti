@@ -25,7 +25,6 @@ import (
 
 	openchoreodevv1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
 	k8sMocks "github.com/openchoreo/openchoreo/internal/clients/kubernetes/mocks"
-	argoproj "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/argoproj.io/workflow/v1alpha1"
 	workflowpipeline "github.com/openchoreo/openchoreo/internal/pipeline/workflow"
 	"github.com/openchoreo/openchoreo/internal/planenamespace"
 )
@@ -612,32 +611,17 @@ func TestExtractWorkflowTasksFromNodes(t *testing.T) {
 	})
 
 	t.Run("empty nodes returns empty slice", func(t *testing.T) {
-		tasks := extractWorkflowTasksFromNodes(argoproj.Nodes{})
+		tasks := extractWorkflowTasksFromNodes(map[string]any{})
 		if len(tasks) != 0 {
 			t.Errorf("expected 0 tasks, got %d", len(tasks))
 		}
 	})
 
 	t.Run("only Pod nodes are extracted", func(t *testing.T) {
-		nodes := argoproj.Nodes{
-			"pod-node": {
-				Name:        "wf[0].build",
-				DisplayName: "build",
-				Type:        argoproj.NodeTypePod,
-				Phase:       argoproj.NodeRunning,
-			},
-			"steps-node": {
-				Name:        "wf[0]",
-				DisplayName: "steps",
-				Type:        argoproj.NodeTypeSteps,
-				Phase:       argoproj.NodeRunning,
-			},
-			"group-node": {
-				Name:        "wf[0]",
-				DisplayName: "group",
-				Type:        argoproj.NodeTypeStepGroup,
-				Phase:       argoproj.NodeRunning,
-			},
+		nodes := map[string]any{
+			"pod-node":   map[string]any{"name": "wf[0].build", "displayName": "build", "type": "Pod", "phase": "Running"},
+			"steps-node": map[string]any{"name": "wf[0]", "displayName": "steps", "type": "Steps", "phase": "Running"},
+			"group-node": map[string]any{"name": "wf[0]", "displayName": "group", "type": "StepGroup", "phase": "Running"},
 		}
 		tasks := extractWorkflowTasksFromNodes(nodes)
 		if len(tasks) != 1 {
@@ -649,25 +633,10 @@ func TestExtractWorkflowTasksFromNodes(t *testing.T) {
 	})
 
 	t.Run("tasks sorted by step order", func(t *testing.T) {
-		nodes := argoproj.Nodes{
-			"node-b": {
-				Name:        "wf[1].deploy",
-				DisplayName: "deploy",
-				Type:        argoproj.NodeTypePod,
-				Phase:       argoproj.NodeSucceeded,
-			},
-			"node-a": {
-				Name:        "wf[0].build",
-				DisplayName: "build",
-				Type:        argoproj.NodeTypePod,
-				Phase:       argoproj.NodeSucceeded,
-			},
-			"node-c": {
-				Name:        "wf[2].verify",
-				DisplayName: "verify",
-				Type:        argoproj.NodeTypePod,
-				Phase:       argoproj.NodeRunning,
-			},
+		nodes := map[string]any{
+			"node-b": map[string]any{"name": "wf[1].deploy", "displayName": "deploy", "type": "Pod", "phase": "Succeeded"},
+			"node-a": map[string]any{"name": "wf[0].build", "displayName": "build", "type": "Pod", "phase": "Succeeded"},
+			"node-c": map[string]any{"name": "wf[2].verify", "displayName": "verify", "type": "Pod", "phase": "Running"},
 		}
 		tasks := extractWorkflowTasksFromNodes(nodes)
 		if len(tasks) != 3 {
@@ -682,15 +651,8 @@ func TestExtractWorkflowTasksFromNodes(t *testing.T) {
 	})
 
 	t.Run("timestamps are set when available", func(t *testing.T) {
-		nodes := argoproj.Nodes{
-			"node1": {
-				Name:        "wf[0].build",
-				DisplayName: "build",
-				Type:        argoproj.NodeTypePod,
-				Phase:       argoproj.NodeSucceeded,
-				StartedAt:   startTime,
-				FinishedAt:  finishTime,
-			},
+		nodes := map[string]any{
+			"node1": map[string]any{"name": "wf[0].build", "displayName": "build", "type": "Pod", "phase": "Succeeded", "startedAt": startTime.Format(time.RFC3339), "finishedAt": finishTime.Format(time.RFC3339)},
 		}
 		tasks := extractWorkflowTasksFromNodes(nodes)
 		if len(tasks) != 1 {
@@ -705,13 +667,7 @@ func TestExtractWorkflowTasksFromNodes(t *testing.T) {
 	})
 
 	t.Run("falls back to parsed node name when no DisplayName", func(t *testing.T) {
-		nodes := argoproj.Nodes{
-			"node1": {
-				Name:  "wf[0].checkout-code",
-				Type:  argoproj.NodeTypePod,
-				Phase: argoproj.NodeSucceeded,
-			},
-		}
+		nodes := map[string]any{"node1": map[string]any{"name": "wf[0].checkout-code", "type": "Pod", "phase": "Succeeded"}}
 		tasks := extractWorkflowTasksFromNodes(nodes)
 		if len(tasks) != 1 {
 			t.Fatalf("expected 1 task, got %d", len(tasks))
@@ -722,18 +678,10 @@ func TestExtractWorkflowTasksFromNodes(t *testing.T) {
 	})
 
 	t.Run("phase and message are set", func(t *testing.T) {
-		nodes := argoproj.Nodes{
-			"node1": {
-				Name:        "wf[0].build",
-				DisplayName: "build",
-				Type:        argoproj.NodeTypePod,
-				Phase:       argoproj.NodeFailed,
-				Message:     "OOMKilled",
-			},
-		}
+		nodes := map[string]any{"node1": map[string]any{"name": "wf[0].build", "displayName": "build", "type": "Pod", "phase": "Failed", "message": "OOMKilled"}}
 		tasks := extractWorkflowTasksFromNodes(nodes)
-		if tasks[0].Phase != string(argoproj.NodeFailed) {
-			t.Errorf("expected phase %q, got %q", argoproj.NodeFailed, tasks[0].Phase)
+		if tasks[0].Phase != "Failed" {
+			t.Errorf("expected phase %q, got %q", "Failed", tasks[0].Phase)
 		}
 		if tasks[0].Message != "OOMKilled" {
 			t.Errorf("expected message 'OOMKilled', got %q", tasks[0].Message)
@@ -756,8 +704,7 @@ func TestSyncWorkflowRunStatus(t *testing.T) {
 
 	t.Run("Running phase", func(t *testing.T) {
 		wfr := newWFRun()
-		runResource := &argoproj.Workflow{}
-		runResource.Status.Phase = argoproj.WorkflowRunning
+		runResource := testArgoWorkflow("Running", nil)
 
 		result := r.syncWorkflowRunStatus(wfr, runResource)
 		if result.RequeueAfter != 20*time.Second {
@@ -768,8 +715,7 @@ func TestSyncWorkflowRunStatus(t *testing.T) {
 
 	t.Run("Succeeded phase", func(t *testing.T) {
 		wfr := newWFRun()
-		runResource := &argoproj.Workflow{}
-		runResource.Status.Phase = argoproj.WorkflowSucceeded
+		runResource := testArgoWorkflow("Succeeded", nil)
 
 		result := r.syncWorkflowRunStatus(wfr, runResource)
 		if !result.Requeue {
@@ -781,8 +727,7 @@ func TestSyncWorkflowRunStatus(t *testing.T) {
 
 	t.Run("Failed phase", func(t *testing.T) {
 		wfr := newWFRun()
-		runResource := &argoproj.Workflow{}
-		runResource.Status.Phase = argoproj.WorkflowFailed
+		runResource := testArgoWorkflow("Failed", nil)
 
 		result := r.syncWorkflowRunStatus(wfr, runResource)
 		if result.Requeue || result.RequeueAfter > 0 {
@@ -793,8 +738,7 @@ func TestSyncWorkflowRunStatus(t *testing.T) {
 
 	t.Run("Error phase", func(t *testing.T) {
 		wfr := newWFRun()
-		runResource := &argoproj.Workflow{}
-		runResource.Status.Phase = argoproj.WorkflowError
+		runResource := testArgoWorkflow("Error", nil)
 
 		result := r.syncWorkflowRunStatus(wfr, runResource)
 		if result.Requeue || result.RequeueAfter > 0 {
@@ -805,8 +749,7 @@ func TestSyncWorkflowRunStatus(t *testing.T) {
 
 	t.Run("unknown phase requeues", func(t *testing.T) {
 		wfr := newWFRun()
-		runResource := &argoproj.Workflow{}
-		runResource.Status.Phase = "" // unknown
+		runResource := testArgoWorkflow("", nil) // unknown
 
 		result := r.syncWorkflowRunStatus(wfr, runResource)
 		if !result.Requeue {
@@ -816,16 +759,9 @@ func TestSyncWorkflowRunStatus(t *testing.T) {
 
 	t.Run("tasks are extracted from nodes", func(t *testing.T) {
 		wfr := newWFRun()
-		runResource := &argoproj.Workflow{}
-		runResource.Status.Phase = argoproj.WorkflowRunning
-		runResource.Status.Nodes = argoproj.Nodes{
-			"node1": {
-				Name:        "wf[0].build",
-				DisplayName: "build",
-				Type:        argoproj.NodeTypePod,
-				Phase:       argoproj.NodeSucceeded,
-			},
-		}
+		runResource := testArgoWorkflow("Running", map[string]any{
+			"node1": map[string]any{"name": "wf[0].build", "displayName": "build", "type": "Pod", "phase": "Succeeded"},
+		})
 
 		r.syncWorkflowRunStatus(wfr, runResource)
 		if len(wfr.Status.Tasks) != 1 {
@@ -835,6 +771,25 @@ func TestSyncWorkflowRunStatus(t *testing.T) {
 			t.Errorf("expected task name 'build', got %q", wfr.Status.Tasks[0].Name)
 		}
 	})
+}
+
+func testArgoWorkflow(phase string, nodes map[string]any) *unstructured.Unstructured {
+	status := map[string]any{"phase": phase}
+	if nodes != nil {
+		status["nodes"] = nodes
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "argoproj.io/v1alpha1",
+		"kind":       "Workflow",
+		"status":     status,
+	}}
+}
+
+func addArgoUnstructuredToScheme(s *runtime.Scheme) {
+	gv := schema.GroupVersion{Group: "argoproj.io", Version: "v1alpha1"}
+	s.AddKnownTypeWithName(gv.WithKind("Workflow"), &unstructured.Unstructured{})
+	s.AddKnownTypeWithName(gv.WithKind("WorkflowList"), &unstructured.UnstructuredList{})
+	metav1.AddToGroupVersion(s, gv)
 }
 
 // ---------------------------------------------------------------------------
@@ -2162,25 +2117,22 @@ func TestReconcileSyncsRunningWorkflow(t *testing.T) {
 		WithStatusSubresource(wfr).
 		Build()
 
-	// Create a running Argo Workflow in the workflow plane.
-	// The wpScheme must include the argoproj types so the fake client can
-	// roundtrip the typed Workflow object (including status.phase).
+	// Create a running workflow resource in the workflow plane.
 	wpScheme := runtime.NewScheme()
-	_ = argoproj.AddToScheme(wpScheme)
+	addArgoUnstructuredToScheme(wpScheme)
 	_ = corev1.AddToScheme(wpScheme)
 	_ = rbacv1.AddToScheme(wpScheme)
 
-	argoWf := &argoproj.Workflow{}
+	argoWf := testArgoWorkflow("Running", nil)
 	argoWf.SetName("syncing-wfr")
 	argoWf.SetNamespace("workflows-default")
-	argoWf.Status.Phase = argoproj.WorkflowRunning
 
 	wpClient := fake.NewClientBuilder().WithScheme(wpScheme).
 		WithObjects(argoWf).
 		WithStatusSubresource(argoWf).
 		Build()
 	// Update status after creation since fake client may not persist status on Create
-	argoWf.Status.Phase = argoproj.WorkflowRunning
+	argoWf.Object["status"] = map[string]any{"phase": "Running"}
 	if err := wpClient.Status().Update(context.Background(), argoWf); err != nil {
 		t.Fatalf("failed to update argo workflow status: %v", err)
 	}
@@ -2226,7 +2178,7 @@ func TestReconcileSyncsRunningWorkflow(t *testing.T) {
 
 func TestFinalizeWithResourceCleanup(t *testing.T) {
 	s := newTestScheme()
-	_ = argoproj.AddToScheme(s)
+	addArgoUnstructuredToScheme(s)
 
 	cwf := &openchoreodevv1alpha1.ClusterWorkflow{
 		ObjectMeta: metav1.ObjectMeta{Name: "cleanup-wf"},
@@ -2414,7 +2366,7 @@ func TestReconcileRunReferenceWorkflowNotFound(t *testing.T) {
 	// Empty workflow plane — the referenced run doesn't exist.
 	// Must include argoproj types so the fake client recognizes the Workflow GVK.
 	wpScheme := newTestScheme()
-	_ = argoproj.AddToScheme(wpScheme)
+	addArgoUnstructuredToScheme(wpScheme)
 	wpClient := fake.NewClientBuilder().WithScheme(wpScheme).Build()
 
 	mockProvider := &k8sMocks.MockWorkflowPlaneClientProvider{}

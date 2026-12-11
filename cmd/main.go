@@ -69,7 +69,6 @@ import (
 	"github.com/openchoreo/openchoreo/internal/controller/workflowplane"
 	"github.com/openchoreo/openchoreo/internal/controller/workflowrun"
 	"github.com/openchoreo/openchoreo/internal/controller/workload"
-	argo "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/argoproj.io/workflow/v1alpha1"
 	ciliumv2 "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/cilium.io/v2"
 	esv1 "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/externalsecrets/v1"
 	csisecretv1 "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/secretstorecsi/v1"
@@ -110,7 +109,6 @@ func init() {
 
 	utilruntime.Must(ciliumv2.AddToScheme(scheme))
 	utilruntime.Must(openchoreov1alpha1.AddToScheme(scheme))
-	utilruntime.Must(argo.AddToScheme(scheme))
 	utilruntime.Must(csisecretv1.Install(scheme))
 	utilruntime.Must(esv1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme

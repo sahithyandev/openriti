@@ -19,8 +19,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -29,7 +31,6 @@ import (
 	gatewayClient "github.com/openchoreo/openchoreo/internal/clients/gateway"
 	kubernetesClient "github.com/openchoreo/openchoreo/internal/clients/kubernetes"
 	"github.com/openchoreo/openchoreo/internal/controller"
-	argoproj "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/argoproj.io/workflow/v1alpha1"
 	ocLabels "github.com/openchoreo/openchoreo/internal/labels"
 	"github.com/openchoreo/openchoreo/internal/openchoreo-api/models"
 	"github.com/openchoreo/openchoreo/internal/openchoreo-api/services"
@@ -49,6 +50,12 @@ var _ Service = (*workflowRunService)(nil)
 var workflowRunTypeMeta = metav1.TypeMeta{
 	APIVersion: openchoreov1alpha1.GroupVersion.String(),
 	Kind:       "WorkflowRun",
+}
+
+func newArgoWorkflowObject() *unstructured.Unstructured {
+	workflow := &unstructured.Unstructured{}
+	workflow.SetGroupVersionKind(schema.GroupVersionKind{Group: "argoproj.io", Version: "v1alpha1", Kind: "Workflow"})
+	return workflow
 }
 
 // NewService creates a new workflow run service without authorization.
@@ -371,11 +378,11 @@ func (s *workflowRunService) getArgoWorkflowRunLogs(
 	}
 
 	// Get Argo Workflow from workflow plane
-	var argoWorkflow argoproj.Workflow
+	argoWorkflow := newArgoWorkflowObject()
 	if err := wpClient.Get(ctx, types.NamespacedName{
 		Name:      runReference.Name,
 		Namespace: runReference.Namespace,
-	}, &argoWorkflow); err != nil {
+	}, argoWorkflow); err != nil {
 		if client.IgnoreNotFound(err) == nil {
 			logger.Warn("Argo workflow not found in workflow plane", "workflow", runReference.Name, "namespace", runReference.Namespace, "error", err)
 			return nil, fmt.Errorf("argo workflow not found: %w", err)
@@ -385,7 +392,7 @@ func (s *workflowRunService) getArgoWorkflowRunLogs(
 	}
 
 	// Get pods for the workflow/task
-	pods, err := s.getArgoWorkflowPodsForLogs(ctx, wpClient, &argoWorkflow, taskName)
+	pods, err := s.getArgoWorkflowPodsForLogs(ctx, wpClient, argoWorkflow, taskName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get workflow pods: %w", err)
 	}
@@ -508,13 +515,13 @@ func (s *workflowRunService) getWorkflowPlaneClient(ctx context.Context, namespa
 // listAndFilterWorkflowPods lists all pods for a workflow and filters them by taskName.
 // When allowSubstring is true, pods whose node-name annotation is absent are also matched
 // by checking whether the pod name contains taskName (used for log retrieval).
-func (s *workflowRunService) listAndFilterWorkflowPods(ctx context.Context, wpClient client.Client, workflow *argoproj.Workflow, taskName string, allowSubstring bool) ([]corev1.Pod, error) {
+func (s *workflowRunService) listAndFilterWorkflowPods(ctx context.Context, wpClient client.Client, workflow *unstructured.Unstructured, taskName string, allowSubstring bool) ([]corev1.Pod, error) {
 	selector := labels.Set{
-		"workflows.argoproj.io/workflow": workflow.Name,
+		"workflows.argoproj.io/workflow": workflow.GetName(),
 	}
 
 	var podList corev1.PodList
-	if err := wpClient.List(ctx, &podList, client.InNamespace(workflow.Namespace), client.MatchingLabels(selector)); err != nil {
+	if err := wpClient.List(ctx, &podList, client.InNamespace(workflow.GetNamespace()), client.MatchingLabels(selector)); err != nil {
 		return nil, fmt.Errorf("failed to list pods: %w", err)
 	}
 
@@ -557,7 +564,7 @@ func matchesTaskName(nodeName, taskName string) bool {
 
 // getArgoWorkflowPodsForLogs finds pods for a workflow and optionally a specific task (for log retrieval).
 // Falls back to a pod-name substring match when the node-name annotation is absent.
-func (s *workflowRunService) getArgoWorkflowPodsForLogs(ctx context.Context, wpClient client.Client, workflow *argoproj.Workflow, taskName string) ([]corev1.Pod, error) {
+func (s *workflowRunService) getArgoWorkflowPodsForLogs(ctx context.Context, wpClient client.Client, workflow *unstructured.Unstructured, taskName string) ([]corev1.Pod, error) {
 	return s.listAndFilterWorkflowPods(ctx, wpClient, workflow, taskName, true)
 }
 
@@ -662,11 +669,11 @@ func (s *workflowRunService) getArgoWorkflowRunEvents(
 	}
 
 	// Get Argo Workflow from workflow plane
-	var argoWorkflow argoproj.Workflow
+	argoWorkflow := newArgoWorkflowObject()
 	if err := wpClient.Get(ctx, types.NamespacedName{
 		Name:      runReference.Name,
 		Namespace: runReference.Namespace,
-	}, &argoWorkflow); err != nil {
+	}, argoWorkflow); err != nil {
 		if client.IgnoreNotFound(err) == nil {
 			logger.Warn("Argo workflow not found in workflow plane", "workflow", runReference.Name, "namespace", runReference.Namespace)
 			return nil, fmt.Errorf("argo workflow not found: %w", err)
@@ -676,7 +683,7 @@ func (s *workflowRunService) getArgoWorkflowRunEvents(
 	}
 
 	// Get pods for the workflow/task (strict matching for events)
-	pods, err := s.getArgoWorkflowPods(ctx, wpClient, &argoWorkflow, taskName)
+	pods, err := s.getArgoWorkflowPods(ctx, wpClient, argoWorkflow, taskName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get workflow pods: %w", err)
 	}
@@ -730,7 +737,7 @@ func (s *workflowRunService) getArgoWorkflowRunEvents(
 }
 
 // getArgoWorkflowPods finds pods for a workflow and optionally a specific task (strict matching for events).
-func (s *workflowRunService) getArgoWorkflowPods(ctx context.Context, wpClient client.Client, workflow *argoproj.Workflow, taskName string) ([]corev1.Pod, error) {
+func (s *workflowRunService) getArgoWorkflowPods(ctx context.Context, wpClient client.Client, workflow *unstructured.Unstructured, taskName string) ([]corev1.Pod, error) {
 	return s.listAndFilterWorkflowPods(ctx, wpClient, workflow, taskName, false)
 }
 
@@ -831,11 +838,11 @@ func (s *workflowRunService) argoWorkflowExists(ctx context.Context, namespaceNa
 		return false
 	}
 
-	var argoWorkflow argoproj.Workflow
+	argoWorkflow := newArgoWorkflowObject()
 	if err := wpClient.Get(ctx, types.NamespacedName{
 		Name:      runReference.Name,
 		Namespace: runReference.Namespace,
-	}, &argoWorkflow); err != nil {
+	}, argoWorkflow); err != nil {
 		if client.IgnoreNotFound(err) == nil {
 			return false
 		}

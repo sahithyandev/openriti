@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	argoworkflow "github.com/openchoreo/openchoreo/install/helm/openchoreo-argo-module/adapter/argotypes/workflow/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -52,47 +53,67 @@ func (b *ArgoBackend) Validate(ctx context.Context, input RunInput) error {
 	}
 	workflow.SetName("oc-validation")
 	workflow.SetNamespace(b.namespace)
-	_, err = b.dynamic.Resource(workflowGVR).Namespace(b.namespace).Create(ctx, workflow, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}})
+	native := &unstructured.Unstructured{Object: input.RunTemplate}
+	native.SetName(workflow.Name)
+	native.SetNamespace(workflow.Namespace)
+	_, err = b.dynamic.Resource(workflowGVR).Namespace(b.namespace).Create(ctx, native, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}})
 	return err
 }
 
-func (b *ArgoBackend) workflow(input RunInput) (*unstructured.Unstructured, error) {
+func (b *ArgoBackend) workflow(input RunInput) (*argoworkflow.Workflow, error) {
 	if input.RunTemplate == nil {
 		return nil, fmt.Errorf("%w: runTemplate is required", ErrInvalid)
 	}
-	workflow := &unstructured.Unstructured{Object: input.RunTemplate}
-	if workflow.GetAPIVersion() != "argoproj.io/v1alpha1" || workflow.GetKind() != "Workflow" {
+	if input.RunTemplate["apiVersion"] != "argoproj.io/v1alpha1" || input.RunTemplate["kind"] != "Workflow" {
 		return nil, fmt.Errorf("%w: runTemplate must be an argoproj.io/v1alpha1 Workflow", ErrInvalid)
 	}
-	if _, found, _ := unstructured.NestedMap(workflow.Object, "spec"); !found {
+	if _, found, _ := unstructured.NestedMap(input.RunTemplate, "spec"); !found {
 		return nil, fmt.Errorf("%w: runTemplate.spec is required", ErrInvalid)
+	}
+	raw, err := json.Marshal(input.RunTemplate)
+	if err != nil {
+		return nil, fmt.Errorf("%w: encode runTemplate: %v", ErrInvalid, err)
+	}
+	workflow := &argoworkflow.Workflow{}
+	if err := json.Unmarshal(raw, workflow); err != nil {
+		return nil, fmt.Errorf("%w: decode Argo Workflow: %v", ErrInvalid, err)
 	}
 	for key, value := range input.Parameters {
 		if strings.TrimSpace(key) == "" {
 			return nil, fmt.Errorf("%w: parameter names must not be empty", ErrInvalid)
 		}
-		if err := setWorkflowParameter(workflow, key, value); err != nil {
-			return nil, err
-		}
+		setWorkflowParameter(workflow, key, value)
+		setNativeWorkflowParameter(input.RunTemplate, key, value)
 	}
 	return workflow, nil
 }
 
-func setWorkflowParameter(workflow *unstructured.Unstructured, name, value string) error {
-	params, _, _ := unstructured.NestedSlice(workflow.Object, "spec", "arguments", "parameters")
-	for i, raw := range params {
-		param, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		if param["name"] == name {
-			param["value"] = value
-			params[i] = param
-			return unstructured.SetNestedSlice(workflow.Object, params, "spec", "arguments", "parameters")
+func setWorkflowParameter(workflow *argoworkflow.Workflow, name, value string) {
+	for i := range workflow.Spec.Arguments.Parameters {
+		if workflow.Spec.Arguments.Parameters[i].Name == name {
+			parameterValue := argoworkflow.AnyString(value)
+			workflow.Spec.Arguments.Parameters[i].Value = &parameterValue
+			return
 		}
 	}
+	parameterValue := argoworkflow.AnyString(value)
+	workflow.Spec.Arguments.Parameters = append(workflow.Spec.Arguments.Parameters, argoworkflow.Parameter{Name: name, Value: &parameterValue})
+}
+
+func setNativeWorkflowParameter(workflow map[string]any, name, value string) {
+	params, _, _ := unstructured.NestedSlice(workflow, "spec", "arguments", "parameters")
+	for i, raw := range params {
+		param, ok := raw.(map[string]any)
+		if !ok || param["name"] != name {
+			continue
+		}
+		param["value"] = value
+		params[i] = param
+		_ = unstructured.SetNestedSlice(workflow, params, "spec", "arguments", "parameters")
+		return
+	}
 	params = append(params, map[string]any{"name": name, "value": value})
-	return unstructured.SetNestedSlice(workflow.Object, params, "spec", "arguments", "parameters")
+	_ = unstructured.SetNestedSlice(workflow, params, "spec", "arguments", "parameters")
 }
 
 func (b *ArgoBackend) Create(ctx context.Context, input RunInput) (CreateRunResponse, bool, error) {
@@ -122,8 +143,13 @@ func (b *ArgoBackend) Create(ctx context.Context, input RunInput) (CreateRunResp
 	digest := sha256.Sum256(payload)
 	annotations[workflowContentAnnotation] = hex.EncodeToString(digest[:])
 	workflow.SetAnnotations(annotations)
+	resourceObject := &unstructured.Unstructured{Object: input.RunTemplate}
+	resourceObject.SetName(workflow.Name)
+	resourceObject.SetNamespace(workflow.Namespace)
+	resourceObject.SetLabels(workflow.Labels)
+	resourceObject.SetAnnotations(workflow.Annotations)
 	resource := b.dynamic.Resource(workflowGVR).Namespace(b.namespace)
-	created, err := resource.Create(ctx, workflow, metav1.CreateOptions{})
+	created, err := resource.Create(ctx, resourceObject, metav1.CreateOptions{})
 	if err != nil {
 		if !apierrors.IsAlreadyExists(err) {
 			return CreateRunResponse{}, false, err
@@ -180,25 +206,36 @@ func (b *ArgoBackend) Get(ctx context.Context, ref string) (RunStatus, error) {
 	if err != nil {
 		return RunStatus{}, err
 	}
-	phase := nestedString(w.Object, "status", "phase")
-	result := RunStatus{RunRef: ref, State: normalizePhase(phase), Message: nestedString(w.Object, "status", "message"), Tasks: []TaskStatus{}}
-	result.StartedAt = nestedTime(w.Object, "status", "startedAt")
-	result.CompletedAt = nestedTime(w.Object, "status", "finishedAt")
-	nodes, _, _ := unstructured.NestedMap(w.Object, "status", "nodes")
+	raw, err := json.Marshal(w.Object)
+	if err != nil {
+		return RunStatus{}, err
+	}
+	workflow := &argoworkflow.Workflow{}
+	if err := json.Unmarshal(raw, workflow); err != nil {
+		return RunStatus{}, err
+	}
+	result := RunStatus{RunRef: ref, State: normalizePhase(string(workflow.Status.Phase)), Message: workflow.Status.Message, Tasks: []TaskStatus{}}
+	if !workflow.Status.StartedAt.IsZero() {
+		started := workflow.Status.StartedAt.Time
+		result.StartedAt = &started
+	}
+	if !workflow.Status.FinishedAt.IsZero() {
+		completed := workflow.Status.FinishedAt.Time
+		result.CompletedAt = &completed
+	}
 	type node struct {
 		name  string
 		task  TaskStatus
 		order int
 	}
 	ordered := []node{}
-	for _, raw := range nodes {
-		n, ok := raw.(map[string]any)
-		if !ok || nestedString(n, "type") != "Pod" {
+	for _, n := range workflow.Status.Nodes {
+		if n.Type != argoworkflow.NodeTypePod {
 			continue
 		}
-		display := nestedString(n, "displayName")
+		display := n.DisplayName
 		if display == "" {
-			display = nestedString(n, "name")
+			display = n.Name
 		}
 		taskName := display
 		if i := strings.LastIndex(taskName, "."); i >= 0 {
@@ -207,10 +244,16 @@ func (b *ArgoBackend) Get(ctx context.Context, ref string) (RunStatus, error) {
 		if taskName == "" {
 			continue
 		}
-		started := nestedTime(n, "startedAt")
-		finished := nestedTime(n, "finishedAt")
-		nodeName := nestedString(n, "name")
-		ordered = append(ordered, node{name: display, order: argoNodeOrder(nodeName), task: TaskStatus{Name: taskName, State: normalizePhase(nestedString(n, "phase")), Message: nestedString(n, "message"), StartedAt: started, CompletedAt: finished}})
+		var started, finished *time.Time
+		if !n.StartedAt.IsZero() {
+			value := n.StartedAt.Time
+			started = &value
+		}
+		if !n.FinishedAt.IsZero() {
+			value := n.FinishedAt.Time
+			finished = &value
+		}
+		ordered = append(ordered, node{name: display, order: argoNodeOrder(n.Name), task: TaskStatus{Name: taskName, State: normalizePhase(string(n.Phase)), Message: n.Message, StartedAt: started, CompletedAt: finished}})
 	}
 	sort.SliceStable(ordered, func(i, j int) bool {
 		if ordered[i].order != ordered[j].order {

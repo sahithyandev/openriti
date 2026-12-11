@@ -11,7 +11,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	openchoreov1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
-	argo "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/argoproj.io/workflow/v1alpha1"
 	ciliumv2 "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/cilium.io/v2"
 	csisecretv1 "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/secretstorecsi/v1"
 )
@@ -54,7 +53,6 @@ func init() {
 	_ = openchoreov1alpha1.AddToScheme(scheme.Scheme)
 	_ = ciliumv2.AddToScheme(scheme.Scheme)
 	_ = csisecretv1.Install(scheme.Scheme)
-	_ = argo.AddToScheme(scheme.Scheme)
 }
 
 // GetOrAddClient returns a cached client or creates one using the provided create function.
