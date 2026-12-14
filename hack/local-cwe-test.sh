@@ -1,0 +1,449 @@
+#!/usr/bin/env bash
+# Personal helper to bootstrap the local E2E cluster and exercise the Argo engine adapter.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CLUSTER_NAME="openchoreo-e2e"
+KUBE_CONTEXT="k3d-${CLUSTER_NAME}"
+CP_NAMESPACE="openchoreo-control-plane"
+WP_NAMESPACE="openchoreo-workflow-plane"
+ADAPTER_IMAGE="ghcr.io/openchoreo/argo-module-adapter:latest-dev"
+HELM_CHART_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/openchoreo/local-cwe-test/charts"
+CERT_MANAGER_VERSION="v1.19.4"
+ESO_VERSION="2.0.1"
+KGATEWAY_VERSION="v2.3.11"
+THUNDER_VERSION="1.0.1"
+FAILURE_CYCLE=false
+RUN_NAMESPACE="default"
+RUN_NAME=""
+TEKTON_RUN_NAME=""
+PORT_FORWARD_PID=""
+run_reference=""
+
+usage() {
+	cat <<EOF
+Usage: $0 [--failure-cycle]
+
+Bootstraps OpenChoreo on the local '${CLUSTER_NAME}' k3d cluster when needed,
+updates the controller, deploys the local Argo adapter, then checks engine
+selection, WorkflowRun submission/status, and adapter logs.
+
+Options:
+  --failure-cycle  Also scale the adapter down and back up, checking that CWE
+                   status changes to False and then returns to True.
+EOF
+}
+
+while (($#)); do
+	case "$1" in
+		--failure-cycle)
+			FAILURE_CYCLE=true
+			;;
+		-h|--help)
+			usage
+			exit 0
+			;;
+		*)
+			echo "Unknown option: $1" >&2
+			usage >&2
+			exit 2
+			;;
+	esac
+	shift
+done
+
+cd "$ROOT_DIR"
+
+for command in make k3d kubectl helm docker; do
+	command -v "$command" >/dev/null || {
+		echo "Required command not found: $command" >&2
+		exit 1
+	}
+done
+command -v curl >/dev/null || {
+	echo "Required command not found: curl" >&2
+	exit 1
+}
+
+# Download the pinned prerequisite charts once, then install from the local
+# archives. This avoids repeated, slow pulls during e2e setup and retries.
+mkdir -p "$HELM_CHART_CACHE"
+cache_chart() {
+	local name="$1" reference="$2" version="$3" archive="$HELM_CHART_CACHE/${1}-${3}.tgz"
+	if [[ ! -f "$archive" ]]; then
+		echo "Caching Helm chart ${name} ${version}..." >&2
+		helm pull "$reference" --version "$version" --destination "$HELM_CHART_CACHE"
+	fi
+	printf '%s' "$archive"
+}
+
+CERT_MANAGER_CHART="$(cache_chart cert-manager oci://quay.io/jetstack/charts/cert-manager "$CERT_MANAGER_VERSION")"
+EXTERNAL_SECRETS_CHART="$(cache_chart external-secrets oci://ghcr.io/external-secrets/charts/external-secrets "$ESO_VERSION")"
+KGATEWAY_CRDS_CHART="$(cache_chart kgateway-crds oci://cr.kgateway.dev/kgateway-dev/charts/kgateway-crds "$KGATEWAY_VERSION")"
+KGATEWAY_CHART="$(cache_chart kgateway oci://cr.kgateway.dev/kgateway-dev/charts/kgateway "$KGATEWAY_VERSION")"
+THUNDER_CHART="$(cache_chart thunderid oci://ghcr.io/thunder-id/helm-charts/thunderid "$THUNDER_VERSION")"
+CACHED_CHART_MAKE_ARGS=(
+	"E2E_CERT_MANAGER_CHART=$CERT_MANAGER_CHART"
+	"E2E_EXTERNAL_SECRETS_CHART=$EXTERNAL_SECRETS_CHART"
+	"E2E_KGATEWAY_CRDS_CHART=$KGATEWAY_CRDS_CHART"
+	"E2E_KGATEWAY_CHART=$KGATEWAY_CHART"
+	"E2E_THUNDER_CHART=$THUNDER_CHART"
+)
+
+cluster_exists() {
+	k3d cluster list | awk -v name="$CLUSTER_NAME" 'NR > 1 && $1 == name { found = 1 } END { exit !found }'
+}
+
+helm_release_exists() {
+	helm status "$1" --namespace "$2" --kube-context "$KUBE_CONTEXT" >/dev/null 2>&1
+}
+
+if ! cluster_exists; then
+	echo "Creating and installing the local E2E environment (first run can take several minutes)."
+	make e2e.setup E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
+elif ! helm_release_exists openchoreo-control-plane "$CP_NAMESPACE"; then
+	echo "Installing OpenChoreo into the existing k3d cluster."
+	make e2e.setup-prerequisites E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_SETUP_TIMEOUT=10m "${CACHED_CHART_MAKE_ARGS[@]}"
+	make e2e.setup-install E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
+	make e2e.setup-configure E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true
+elif ! helm_release_exists openchoreo-workflow-plane "$WP_NAMESPACE"; then
+	echo "Adding the workflow plane to the existing OpenChoreo installation."
+	make e2e.setup-prerequisites E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_SETUP_TIMEOUT=10m "${CACHED_CHART_MAKE_ARGS[@]}"
+	make e2e.setup-install E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
+	make e2e.setup-configure E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true
+fi
+
+if ! kubectl --context "$KUBE_CONTEXT" get clusterworkflowplane default >/dev/null 2>&1; then
+	echo "Registering the default workflow plane and other getting-started resources."
+	make e2e.setup-configure E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true
+fi
+
+# Keep the installed API and permissions aligned with this checkout.
+make install KUBECTL="kubectl --context $KUBE_CONTEXT"
+helm upgrade openchoreo-control-plane "$ROOT_DIR/install/helm/openchoreo-control-plane" \
+	--namespace "$CP_NAMESPACE" \
+	--kube-context "$KUBE_CONTEXT" \
+	--reuse-values \
+	--wait --timeout 5m
+
+# Build, load, and restart the controller from the current checkout.
+make k3d.update.controller K3D_CLUSTER_NAME="$CLUSTER_NAME"
+
+# Build and load the sample adapter image. The Makefile has a build target for
+# this image; importing it is a direct k3d operation because there is no adapter
+# image-load target yet.
+make docker.build.argo-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openchoreo
+k3d image import "$ADAPTER_IMAGE" --cluster "$CLUSTER_NAME"
+
+helm upgrade --install argo-adapter "$ROOT_DIR/install/helm/openchoreo-argo-module" \
+	--namespace "$WP_NAMESPACE" --create-namespace \
+	--kube-context "$KUBE_CONTEXT" \
+	--set fullnameOverride=argo-adapter \
+	--set image.repository=ghcr.io/openchoreo/argo-module-adapter \
+	--set image.tag=latest-dev \
+	--set image.pullPolicy=IfNotPresent \
+	--set-string 'adapter.capabilities[0]=logs' \
+	--wait --timeout 5m
+
+kubectl --context "$KUBE_CONTEXT" apply \
+	-f "$ROOT_DIR/samples/getting-started/workflow-engines/argo.yaml"
+
+condition_status() {
+	kubectl --context "$KUBE_CONTEXT" get cwe argo \
+		-o jsonpath='{.status.conditions[?(@.type=="AdapterHealthy")].status}'
+}
+
+wait_for_condition() {
+	local expected="$1"
+	local attempts="${2:-30}"
+	local current=""
+	for ((i = 0; i < attempts; i++)); do
+		current="$(condition_status 2>/dev/null || true)"
+		if [[ "$current" == "$expected" ]]; then
+			return 0
+		fi
+		sleep 5
+	done
+	return 1
+}
+
+echo "Waiting for AdapterHealthy=True..."
+if ! wait_for_condition True; then
+	kubectl --context "$KUBE_CONTEXT" get cwe argo -o yaml
+	echo "CWE did not become healthy. Check the workflow plane agent and controller logs." >&2
+	exit 1
+fi
+
+kubectl --context "$KUBE_CONTEXT" get cwe argo -o yaml
+capabilities="$(kubectl --context "$KUBE_CONTEXT" get cwe argo -o jsonpath='{.status.capabilities}')"
+if [[ "$capabilities" != *logs* ]]; then
+	echo "Argo adapter did not advertise the logs capability: ${capabilities:-<empty>}" >&2
+	exit 1
+fi
+
+print_failure_diagnostics() {
+	local status=$?
+	if ((status != 0)); then
+		echo "Workflow engine smoke test failed. Collecting diagnostics..." >&2
+		kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" -o yaml >&2 || true
+		kubectl --context "$KUBE_CONTEXT" get clusterworkflow dockerfile-builder -o yaml >&2 || true
+		kubectl --context "$KUBE_CONTEXT" get clusterworkflow dockerfile-builder-tekton -o yaml >&2 || true
+		kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" -o yaml >&2 || true
+		kubectl --context "$KUBE_CONTEXT" get workflow "$run_reference" -n "$WP_NAMESPACE" -o yaml >&2 || true
+		kubectl --context "$KUBE_CONTEXT" logs deployment/controller-manager -n "$CP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
+		kubectl --context "$KUBE_CONTEXT" logs deployment/argo-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
+	fi
+	if [[ -n "$PORT_FORWARD_PID" ]]; then
+		kill "$PORT_FORWARD_PID" >/dev/null 2>&1 || true
+	fi
+	exit "$status"
+}
+trap print_failure_diagnostics EXIT
+
+# Apply the existing getting-started CI workflows. Argo is registered; Tekton
+# is intentionally not registered in this local PoC.
+suffix="$(date +%s)"
+RUN_NAME="adapter-argo-${suffix}"
+TEKTON_RUN_NAME="adapter-tekton-${suffix}"
+kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/argo"
+kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/tekton"
+
+# The Argo CI template runs with workflow-sa and writes workflowtaskresults.
+# Provide that sample prerequisite in the adapter's configured Argo namespace.
+kubectl --context "$KUBE_CONTEXT" apply -f - <<EOF
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: workflow-sa
+  namespace: ${WP_NAMESPACE}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workflow-sa-task-results
+  namespace: ${WP_NAMESPACE}
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [workflowtaskresults]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workflow-sa-task-results
+  namespace: ${WP_NAMESPACE}
+subjects:
+  - kind: ServiceAccount
+    name: workflow-sa
+    namespace: ${WP_NAMESPACE}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workflow-sa-task-results
+EOF
+
+echo "Starting existing Argo CI workflow dockerfile-builder..."
+kubectl --context "$KUBE_CONTEXT" apply -f - <<EOF
+apiVersion: openchoreo.dev/v1alpha1
+kind: WorkflowRun
+metadata:
+  name: ${RUN_NAME}
+  namespace: ${RUN_NAMESPACE}
+  labels:
+    openchoreo.dev/project: ""
+    openchoreo.dev/component: ""
+spec:
+  workflow:
+    kind: ClusterWorkflow
+    name: dockerfile-builder
+    parameters:
+      repository:
+        url: https://github.com/openchoreo/openchoreo.git
+        secretRef: ""
+EOF
+
+echo "Starting Tekton CI workflow dockerfile-builder-tekton; this should fail because engine tekton is not registered..."
+kubectl --context "$KUBE_CONTEXT" apply -f - <<EOF
+apiVersion: openchoreo.dev/v1alpha1
+kind: WorkflowRun
+metadata:
+  name: ${TEKTON_RUN_NAME}
+  namespace: ${RUN_NAMESPACE}
+spec:
+  workflow:
+    kind: ClusterWorkflow
+    name: dockerfile-builder-tekton
+EOF
+
+wait_for_argo_run_status() {
+	local attempts="${1:-120}"
+	local running=""
+	local succeeded=""
+	local failed=""
+	for ((i = 0; i < attempts; i++)); do
+		running="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" \
+			-o "jsonpath={.status.conditions[?(@.type=='WorkflowRunning')].status}" 2>/dev/null || true)"
+		succeeded="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" \
+			-o "jsonpath={.status.conditions[?(@.type=='WorkflowSucceeded')].status}" 2>/dev/null || true)"
+		failed="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" \
+			-o "jsonpath={.status.conditions[?(@.type=='WorkflowFailed')].status}" 2>/dev/null || true)"
+		if [[ "$running" == "True" || "$succeeded" == "True" ]]; then
+			return 0
+		fi
+		if [[ "$failed" == "True" ]]; then
+			kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" -o yaml
+			return 1
+		fi
+		if ((i % 12 == 0)); then
+			echo "Waiting for Argo WorkflowRun to start; running=${running:-unknown}, succeeded=${succeeded:-unknown}"
+		fi
+		sleep 5
+	done
+	return 1
+}
+
+wait_for_engine_not_found() {
+	local attempts="${1:-30}"
+	local message=""
+	for ((i = 0; i < attempts; i++)); do
+		message="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" \
+			-o "jsonpath={.status.conditions[?(@.type=='WorkflowCompleted')].message}" 2>/dev/null || true)"
+		if [[ "$message" == *tekton* && "$message" == *not\ found* ]]; then
+			printf '%s' "$message"
+			return 0
+		fi
+		if ((i % 6 == 0)); then
+			echo "Waiting for expected Tekton engine resolution failure; current message: ${message:-not reported}" >&2
+		fi
+		sleep 5
+	done
+	return 1
+}
+
+echo "Waiting for the Argo WorkflowRun to start..."
+if ! wait_for_argo_run_status 120; then
+	echo "The Argo WorkflowRun did not report a running or successful state." >&2
+	exit 1
+fi
+
+echo "Verifying the Tekton WorkflowRun fails because its engine is not registered..."
+if ! tekton_message="$(wait_for_engine_not_found 30)"; then
+	kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" -o yaml
+	echo "Tekton WorkflowRun did not report the expected missing-engine error." >&2
+	exit 1
+fi
+echo "Tekton failure is as expected: ${tekton_message}"
+
+run_reference="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" \
+	-o jsonpath='{.status.runReference.name}')"
+if [[ ! "$run_reference" =~ ^oc-[0-9a-f]{32}$ ]]; then
+	echo "Expected an opaque adapter runRef, got: ${run_reference:-<empty>}" >&2
+	exit 1
+fi
+task_name=""
+for ((i = 0; i < 60; i++)); do
+	task_name="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" \
+		-o jsonpath='{.status.tasks[0].name}')"
+	if [[ -n "$task_name" ]]; then
+		break
+	fi
+	sleep 5
+done
+if [[ -z "$task_name" ]]; then
+	echo "WorkflowRun reported no task status from the adapter." >&2
+	exit 1
+fi
+echo "Argo WorkflowRun has adapter runRef ${run_reference}."
+echo "Adapter status reported task ${task_name}."
+
+wait_for_argo_phase() {
+	local expected="$1"
+	local attempts="${2:-120}"
+	local current=""
+	for ((i = 0; i < attempts; i++)); do
+		current="$(kubectl --context "$KUBE_CONTEXT" get workflow "$run_reference" -n "$WP_NAMESPACE" \
+			-o jsonpath='{.status.phase}' 2>/dev/null || true)"
+		if [[ "$current" == "$expected" || ( "$expected" == "Running" && "$current" == "Succeeded" ) ]]; then
+			return 0
+		fi
+		if [[ "$current" == "Failed" || "$current" == "Error" ]]; then
+			kubectl --context "$KUBE_CONTEXT" get workflow "$run_reference" -n "$WP_NAMESPACE" -o yaml
+			return 1
+		fi
+		if ((i % 12 == 0)); then
+			echo "Waiting for Argo Workflow ${run_reference} phase=${expected}; current status: ${current:-not reported}"
+		fi
+		sleep 5
+	done
+	return 1
+}
+
+echo "Verifying the generated Argo Workflow ${run_reference} starts correctly..."
+if ! wait_for_argo_phase Running; then
+	kubectl --context "$KUBE_CONTEXT" get workflow "$run_reference" -n "$WP_NAMESPACE" -o yaml || true
+	echo "Generated Argo Workflow did not reach Running or Succeeded." >&2
+	exit 1
+fi
+kubectl --context "$KUBE_CONTEXT" get workflow "$run_reference" -n "$WP_NAMESPACE" -o wide
+
+# Query logs from the advertised adapter capability and assert the Argo task
+# pod emitted logs. Print the response for local troubleshooting.
+echo "Port-forwarding the adapter and querying task logs..."
+port_forward_log="${TMPDIR:-/tmp}/openchoreo-argo-adapter-port-forward.log"
+kubectl --context "$KUBE_CONTEXT" port-forward -n "$WP_NAMESPACE" service/argo-adapter 18080:8080 \
+	>"$port_forward_log" 2>&1 &
+PORT_FORWARD_PID=$!
+for ((i = 0; i < 30; i++)); do
+	if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1; then
+		break
+	fi
+	sleep 1
+done
+if ! curl -fsS http://127.0.0.1:18080/healthz >/dev/null; then
+	cat "$port_forward_log" >&2 || true
+	echo "Could not reach the Argo adapter through kubectl port-forward." >&2
+	exit 1
+fi
+
+log_response=""
+for ((i = 0; i < 30; i++)); do
+	log_response="$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' \
+		"http://127.0.0.1:18080/api/v1alpha1/workflow-runs/${run_reference}/logs/query")" || true
+	if [[ "$log_response" == *'"message"'* ]]; then
+		break
+	fi
+	sleep 2
+done
+echo "Adapter logs response: ${log_response:-<empty>}"
+if [[ "$log_response" != *'"message"'* ]]; then
+	echo "Adapter logs did not return any task log entries." >&2
+	exit 1
+fi
+echo "Argo engine adapter smoke test passed."
+
+if [[ "$FAILURE_CYCLE" == true ]]; then
+	echo "Scaling down the adapter to check failure status..."
+	kubectl --context "$KUBE_CONTEXT" scale deployment/argo-adapter \
+		-n "$WP_NAMESPACE" --replicas=0
+	if ! wait_for_condition False; then
+		kubectl --context "$KUBE_CONTEXT" scale deployment/argo-adapter \
+			-n "$WP_NAMESPACE" --replicas=1 || true
+		kubectl --context "$KUBE_CONTEXT" get cwe argo -o yaml
+		echo "CWE did not report AdapterHealthy=False after scaling down the adapter." >&2
+		exit 1
+	fi
+
+	echo "Restoring the adapter and checking recovery..."
+	kubectl --context "$KUBE_CONTEXT" scale deployment/argo-adapter \
+		-n "$WP_NAMESPACE" --replicas=1
+	kubectl --context "$KUBE_CONTEXT" rollout status deployment/argo-adapter \
+		-n "$WP_NAMESPACE" --timeout=5m
+	if ! wait_for_condition True; then
+		kubectl --context "$KUBE_CONTEXT" get cwe argo -o yaml
+		echo "CWE did not return to AdapterHealthy=True after adapter recovery." >&2
+		exit 1
+	fi
+	kubectl --context "$KUBE_CONTEXT" get cwe argo -o yaml
+fi
+
+echo "Workflow engine adapter checks passed."
