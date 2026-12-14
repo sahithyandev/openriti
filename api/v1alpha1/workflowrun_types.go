@@ -145,6 +145,8 @@ type WorkflowRunStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Status",type=string,JSONPath=`.status.conditions[?(@.type=="WorkflowCompleted")].reason`
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // WorkflowRun is the Schema for the workflowruns API
 // WorkflowRun represents a runtime execution instance of a Workflow.
