@@ -163,7 +163,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 	}
 	engine := &openchoreodevv1alpha1.ClusterWorkflowEngine{}
 	if err := r.Get(ctx, types.NamespacedName{Name: engineName}, engine); err != nil {
-		setWorkflowPlaneResolutionFailedCondition(workflowRun, fmt.Errorf("failed to resolve workflow engine %q: %w", engineName, err))
+		setWorkflowEngineResolutionFailedCondition(workflowRun, fmt.Errorf("%q: %w", engineName, err))
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
 	enginePlane := &openchoreodevv1alpha1.ClusterWorkflowPlane{}
@@ -267,6 +267,23 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 	if err != nil {
 		logger.Error(err, "failed to render workflow")
 		return renderFailureResult(workflowRun, err), nil
+	}
+
+	serviceAccountName, err := extractServiceAccountName(output.Resource)
+	if err != nil {
+		logger.Error(err, "failed to extract service account name from rendered resource",
+			"workflowrun", workflowRun.Name)
+		return ctrl.Result{Requeue: true}, nil
+	}
+	runNamespace, err := extractRunResourceNamespace(output.Resource)
+	if err != nil {
+		logger.Error(err, "failed to get namespace from rendered resource",
+			"workflowrun", workflowRun.Name)
+		return ctrl.Result{Requeue: true}, nil
+	}
+	if err := r.ensurePrerequisites(ctx, workflowRun.Namespace, runNamespace, serviceAccountName, wpClient); err != nil {
+		logger.Error(err, "failed to ensure workflow run prerequisites", "workflowrun", workflowRun.Name)
+		return ctrl.Result{Requeue: true}, nil
 	}
 
 	resources, err := r.applyRenderedResources(ctx, workflowRun, output.Resources, wpClient)

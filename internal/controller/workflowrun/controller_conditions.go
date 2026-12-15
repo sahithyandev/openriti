@@ -19,15 +19,16 @@ const (
 )
 
 const (
-	ReasonWorkflowPending               controller.ConditionReason = "WorkflowPending"
-	ReasonWorkflowRunning               controller.ConditionReason = "WorkflowRunning"
-	ReasonWorkflowSucceeded             controller.ConditionReason = "WorkflowSucceeded"
-	ReasonWorkflowFailed                controller.ConditionReason = "WorkflowFailed"
-	ReasonWorkflowPlaneNotFound         controller.ConditionReason = "WorkflowPlaneNotFound"
-	ReasonWorkflowPlaneResolutionFailed controller.ConditionReason = "WorkflowPlaneResolutionFailed"
-	ReasonWorkflowResolutionFailed      controller.ConditionReason = "WorkflowResolutionFailed"
-	ReasonComponentValidationFailed     controller.ConditionReason = "ComponentValidationFailed"
-	ReasonWorkflowRenderingFailed       controller.ConditionReason = "WorkflowRenderingFailed"
+	ReasonWorkflowPending                controller.ConditionReason = "WorkflowPending"
+	ReasonWorkflowRunning                controller.ConditionReason = "WorkflowRunning"
+	ReasonWorkflowSucceeded              controller.ConditionReason = "WorkflowSucceeded"
+	ReasonWorkflowFailed                 controller.ConditionReason = "WorkflowFailed"
+	ReasonWorkflowPlaneNotFound          controller.ConditionReason = "WorkflowPlaneNotFound"
+	ReasonWorkflowPlaneResolutionFailed  controller.ConditionReason = "WorkflowPlaneResolutionFailed"
+	ReasonWorkflowEngineResolutionFailed controller.ConditionReason = "WorkflowEngineResolutionFailed"
+	ReasonWorkflowResolutionFailed       controller.ConditionReason = "WorkflowResolutionFailed"
+	ReasonComponentValidationFailed      controller.ConditionReason = "ComponentValidationFailed"
+	ReasonWorkflowRenderingFailed        controller.ConditionReason = "WorkflowRenderingFailed"
 )
 
 func setWorkflowPendingCondition(workflowRun *openchoreov1alpha1.WorkflowRun) {
@@ -114,6 +115,16 @@ func setWorkflowPlaneResolutionFailedCondition(workflowRun *openchoreov1alpha1.W
 		Status:             metav1.ConditionFalse,
 		Reason:             string(ReasonWorkflowPlaneResolutionFailed),
 		Message:            "Failed to resolve workflow plane: " + err.Error(),
+		ObservedGeneration: workflowRun.Generation,
+	})
+}
+
+func setWorkflowEngineResolutionFailedCondition(workflowRun *openchoreov1alpha1.WorkflowRun, err error) {
+	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
+		Type:               string(ConditionWorkflowCompleted),
+		Status:             metav1.ConditionFalse,
+		Reason:             string(ReasonWorkflowEngineResolutionFailed),
+		Message:            "Failed to resolve workflow engine: " + err.Error(),
 		ObservedGeneration: workflowRun.Generation,
 	})
 }

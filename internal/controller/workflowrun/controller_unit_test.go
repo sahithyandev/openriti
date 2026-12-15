@@ -363,6 +363,17 @@ func TestConditionFunctions(t *testing.T) {
 			t.Errorf("expected message to contain 'test error', got %q", cond.Message)
 		}
 	})
+
+	t.Run("setWorkflowEngineResolutionFailedCondition", func(t *testing.T) {
+		wfr := newWFRun()
+		setWorkflowEngineResolutionFailedCondition(wfr, errors.New("engine not found"))
+		assertConditionCount(t, wfr, 1)
+		assertCondition(t, wfr, string(ConditionWorkflowCompleted), metav1.ConditionFalse, string(ReasonWorkflowEngineResolutionFailed))
+		cond := findConditionByType(wfr.Status.Conditions, string(ConditionWorkflowCompleted))
+		if !strings.Contains(cond.Message, "engine not found") {
+			t.Errorf("expected message to contain 'engine not found', got %q", cond.Message)
+		}
+	})
 }
 
 func TestIsWorkflowInitiated(t *testing.T) {
