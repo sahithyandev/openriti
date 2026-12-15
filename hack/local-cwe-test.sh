@@ -269,10 +269,17 @@ kind: WorkflowRun
 metadata:
   name: ${TEKTON_RUN_NAME}
   namespace: ${RUN_NAMESPACE}
+  labels:
+    openchoreo.dev/project: ""
+    openchoreo.dev/component: ""
 spec:
   workflow:
     kind: ClusterWorkflow
     name: dockerfile-builder-tekton
+    parameters:
+      repository:
+        url: https://github.com/openchoreo/openchoreo.git
+        secretRef: ""
 EOF
 
 wait_for_argo_run_status() {
