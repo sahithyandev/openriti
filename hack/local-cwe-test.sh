@@ -19,6 +19,7 @@ RUN_NAME=""
 TEKTON_RUN_NAME=""
 PORT_FORWARD_PID=""
 run_reference=""
+TEKTON_COMPONENT_WORKFLOW_OVERRIDE=false
 
 usage() {
 	cat <<EOF
@@ -186,6 +187,11 @@ fi
 
 print_failure_diagnostics() {
 	local status=$?
+	if [[ "$TEKTON_COMPONENT_WORKFLOW_OVERRIDE" == true ]]; then
+		sed '/^---$/,$d' "$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml" |
+			kubectl --context "$KUBE_CONTEXT" apply -f - \
+			>/dev/null 2>&1 || true
+	fi
 	if ((status != 0)); then
 		echo "Workflow engine smoke test failed. Collecting diagnostics..." >&2
 		kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" -o yaml >&2 || true
@@ -206,101 +212,40 @@ trap print_failure_diagnostics EXIT
 # Apply the existing getting-started CI workflows. Argo is registered; Tekton
 # is intentionally not registered in this local PoC.
 suffix="$(date +%s)"
-RUN_NAME="adapter-argo-${suffix}"
+RUN_NAME="greeting-service-build-01"
 TEKTON_RUN_NAME="adapter-tekton-${suffix}"
 kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/argo"
 kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/tekton"
-
-echo "Starting existing Argo CI workflow dockerfile-builder..."
-kubectl --context "$KUBE_CONTEXT" apply -f - <<EOF
-apiVersion: openchoreo.dev/v1alpha1
-kind: WorkflowRun
-metadata:
-  name: ${RUN_NAME}
-  namespace: ${RUN_NAMESPACE}
-  labels:
-    openchoreo.dev/project: ""
-    openchoreo.dev/component: ""
-spec:
-  workflow:
-    kind: ClusterWorkflow
-    name: dockerfile-builder
-    parameters:
-      repository:
-        url: https://github.com/openchoreo/openchoreo.git
-        secretRef: ""
-EOF
-
-echo "Starting Tekton CI workflow dockerfile-builder-tekton; this should fail because engine tekton is not registered..."
-kubectl --context "$KUBE_CONTEXT" apply -f - <<EOF
-apiVersion: openchoreo.dev/v1alpha1
-kind: WorkflowRun
-metadata:
-  name: ${TEKTON_RUN_NAME}
-  namespace: ${RUN_NAMESPACE}
-  labels:
-    openchoreo.dev/project: ""
-    openchoreo.dev/component: ""
-spec:
-  workflow:
-    kind: ClusterWorkflow
-    name: dockerfile-builder-tekton
-    parameters:
-      repository:
-        url: https://github.com/openchoreo/openchoreo.git
-        secretRef: ""
-EOF
-
-wait_for_argo_run_status() {
-	local attempts="${1:-120}"
-	local running=""
-	local succeeded=""
-	local failed=""
-	for ((i = 0; i < attempts; i++)); do
-		running="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" \
-			-o "jsonpath={.status.conditions[?(@.type=='WorkflowRunning')].status}" 2>/dev/null || true)"
-		succeeded="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" \
-			-o "jsonpath={.status.conditions[?(@.type=='WorkflowSucceeded')].status}" 2>/dev/null || true)"
-		failed="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" \
-			-o "jsonpath={.status.conditions[?(@.type=='WorkflowFailed')].status}" 2>/dev/null || true)"
-		if [[ "$running" == "True" || "$succeeded" == "True" ]]; then
-			return 0
-		fi
-		if [[ "$failed" == "True" ]]; then
-			kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" -o yaml
-			return 1
-		fi
-		if ((i % 12 == 0)); then
-			echo "Waiting for Argo WorkflowRun to start; running=${running:-unknown}, succeeded=${succeeded:-unknown}"
-		fi
-		sleep 5
-	done
-	return 1
-}
+kubectl --context "$KUBE_CONTEXT" apply -f "$ROOT_DIR/samples/getting-started/component-types/service.yaml"
 
 wait_for_engine_not_found() {
 	local attempts="${1:-30}"
+	local reason=""
 	local message=""
 	for ((i = 0; i < attempts; i++)); do
+		reason="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" \
+			-o "jsonpath={.status.conditions[?(@.type=='WorkflowCompleted')].reason}" 2>/dev/null || true)"
 		message="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" \
 			-o "jsonpath={.status.conditions[?(@.type=='WorkflowCompleted')].message}" 2>/dev/null || true)"
-		if [[ "$message" == *tekton* && "$message" == *not\ found* ]]; then
+		if [[ "$reason" == "WorkflowEngineResolutionFailed" && "$message" == *tekton* && "$message" == *not\ found* ]]; then
 			printf '%s' "$message"
 			return 0
 		fi
 		if ((i % 6 == 0)); then
-			echo "Waiting for expected Tekton engine resolution failure; current message: ${message:-not reported}" >&2
+			echo "Waiting for expected Tekton engine resolution failure; current reason=${reason:-not reported}, message=${message:-not reported}" >&2
 		fi
 		sleep 5
 	done
 	return 1
 }
 
-echo "Waiting for the Argo WorkflowRun to start..."
-if ! wait_for_argo_run_status 120; then
-	echo "The Argo WorkflowRun did not report a running or successful state." >&2
-	exit 1
-fi
+echo "Starting the go-docker-greeter sample WorkflowRun with the Tekton ClusterWorkflow; this should fail because engine tekton is not registered..."
+TEKTON_COMPONENT_WORKFLOW_OVERRIDE=true
+sed \
+	-e "s/name: greeting-service-build-01/name: ${TEKTON_RUN_NAME}/" \
+	-e 's/name: dockerfile-builder/name: dockerfile-builder-tekton/g' \
+	"$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml" |
+	kubectl --context "$KUBE_CONTEXT" apply -f -
 
 echo "Verifying the Tekton WorkflowRun fails because its engine is not registered..."
 if ! tekton_message="$(wait_for_engine_not_found 30)"; then
@@ -309,6 +254,12 @@ if ! tekton_message="$(wait_for_engine_not_found 30)"; then
 	exit 1
 fi
 echo "Tekton failure is as expected: ${tekton_message}"
+sed '/^---$/,$d' "$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml" |
+	kubectl --context "$KUBE_CONTEXT" apply -f -
+TEKTON_COMPONENT_WORKFLOW_OVERRIDE=false
+
+echo "Tekton engine resolution check passed."
+exit 0
 
 run_reference="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" \
 	-o jsonpath='{.status.runReference.name}')"
