@@ -16,6 +16,8 @@ spec:
     - kind: ClusterWorkflow
       name: dockerfile-builder
     - kind: ClusterWorkflow
+      name: dockerfile-builder-tekton
+    - kind: ClusterWorkflow
       name: ballerina-buildpack-builder
 
   allowedTraits:

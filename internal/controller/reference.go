@@ -529,6 +529,7 @@ func (r *WorkflowResult) GetWorkflowSpec() openchoreov1alpha1.WorkflowSpec {
 	}
 	if r.ClusterWorkflow != nil {
 		spec := openchoreov1alpha1.WorkflowSpec{
+			EngineRef:          r.ClusterWorkflow.Spec.EngineRef,
 			Parameters:         r.ClusterWorkflow.Spec.Parameters,
 			RunTemplate:        r.ClusterWorkflow.Spec.RunTemplate,
 			Resources:          r.ClusterWorkflow.Spec.Resources,

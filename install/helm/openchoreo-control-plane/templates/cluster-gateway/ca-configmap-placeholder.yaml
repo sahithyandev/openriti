@@ -11,9 +11,6 @@ metadata:
   labels:
     {{- include "openchoreo-control-plane.labels" . | nindent 4 }}
     app.kubernetes.io/component: cluster-gateway
-data:
-  # Empty placeholder - will be populated by the CA extractor job
-  ca.crt: |
-    # Placeholder certificate - will be replaced by actual CA certificate
-    # after cluster-gateway TLS secret is ready
+# The CA is populated after the Certificate is issued. Keep this ConfigMap
+# data-free in Helm so Helm does not claim the externally managed ca.crt key.
 {{- end }}
