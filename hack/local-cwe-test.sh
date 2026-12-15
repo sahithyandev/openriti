@@ -135,6 +135,8 @@ make k3d.update.controller K3D_CLUSTER_NAME="$CLUSTER_NAME"
 make docker.build.argo-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openchoreo
 k3d image import "$ADAPTER_IMAGE" --cluster "$CLUSTER_NAME"
 
+helm repo add argo https://argoproj.github.io/argo-helm
+helm dependency build "$ROOT_DIR/install/helm/openchoreo-argo-module"
 helm upgrade --install argo-adapter "$ROOT_DIR/install/helm/openchoreo-argo-module" \
 	--namespace "$WP_NAMESPACE" --create-namespace \
 	--kube-context "$KUBE_CONTEXT" \
