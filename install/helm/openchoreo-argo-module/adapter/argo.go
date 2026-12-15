@@ -70,6 +70,9 @@ func (b *ArgoBackend) workflow(input RunInput) (*argoworkflow.Workflow, error) {
 	if _, found, _ := unstructured.NestedMap(input.RunTemplate, "spec"); !found {
 		return nil, fmt.Errorf("%w: runTemplate.spec is required", ErrInvalid)
 	}
+	if err := normalizeArgoParameterValues(input.RunTemplate); err != nil {
+		return nil, fmt.Errorf("%w: normalize Argo Workflow parameter values: %v", ErrInvalid, err)
+	}
 	raw, err := json.Marshal(input.RunTemplate)
 	if err != nil {
 		return nil, fmt.Errorf("%w: encode runTemplate: %v", ErrInvalid, err)
@@ -86,6 +89,47 @@ func (b *ArgoBackend) workflow(input RunInput) (*argoworkflow.Workflow, error) {
 		setNativeWorkflowParameter(input.RunTemplate, key, value)
 	}
 	return workflow, nil
+}
+
+// normalizeArgoParameterValues encodes non-string parameter values as JSON strings.
+// Workflow templates may naturally produce arrays or objects, while Argo Workflow
+// parameters use AnyString values.
+func normalizeArgoParameterValues(value any) error {
+	switch node := value.(type) {
+	case map[string]any:
+		if parameters, ok := node["parameters"].([]any); ok {
+			for _, rawParameter := range parameters {
+				parameter, ok := rawParameter.(map[string]any)
+				if !ok {
+					continue
+				}
+				parameterValue, found := parameter["value"]
+				if !found || parameterValue == nil {
+					continue
+				}
+				if _, isString := parameterValue.(string); isString {
+					continue
+				}
+				encoded, err := json.Marshal(parameterValue)
+				if err != nil {
+					return fmt.Errorf("encode parameter %q value: %w", parameter["name"], err)
+				}
+				parameter["value"] = string(encoded)
+			}
+		}
+		for _, child := range node {
+			if err := normalizeArgoParameterValues(child); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, child := range node {
+			if err := normalizeArgoParameterValues(child); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func setWorkflowParameter(workflow *argoworkflow.Workflow, name, value string) {
