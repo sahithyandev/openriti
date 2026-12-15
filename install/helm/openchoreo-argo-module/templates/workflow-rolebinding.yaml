@@ -1,0 +1,15 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "openchoreo-argo-module.fullname" . }}-workflow
+  namespace: {{ .Values.engine.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "openchoreo-argo-module.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: workflow-sa
+    namespace: {{ .Values.engine.namespace | default .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "openchoreo-argo-module.fullname" . }}-workflow

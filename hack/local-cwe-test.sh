@@ -140,6 +140,7 @@ helm dependency build "$ROOT_DIR/install/helm/openchoreo-argo-module"
 helm upgrade --install argo-adapter "$ROOT_DIR/install/helm/openchoreo-argo-module" \
 	--namespace "$WP_NAMESPACE" --create-namespace \
 	--kube-context "$KUBE_CONTEXT" \
+	--set engine.namespace="$WP_NAMESPACE" \
 	--set fullnameOverride=argo-adapter \
 	--set image.repository=ghcr.io/openchoreo/argo-module-adapter \
 	--set image.tag=latest-dev \
@@ -209,40 +210,6 @@ RUN_NAME="adapter-argo-${suffix}"
 TEKTON_RUN_NAME="adapter-tekton-${suffix}"
 kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/argo"
 kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/tekton"
-
-# The Argo CI template runs with workflow-sa and writes workflowtaskresults.
-# Provide that sample prerequisite in the adapter's configured Argo namespace.
-kubectl --context "$KUBE_CONTEXT" apply -f - <<EOF
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: workflow-sa
-  namespace: ${WP_NAMESPACE}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: workflow-sa-task-results
-  namespace: ${WP_NAMESPACE}
-rules:
-  - apiGroups: [argoproj.io]
-    resources: [workflowtaskresults]
-    verbs: [create, patch]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: workflow-sa-task-results
-  namespace: ${WP_NAMESPACE}
-subjects:
-  - kind: ServiceAccount
-    name: workflow-sa
-    namespace: ${WP_NAMESPACE}
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: workflow-sa-task-results
-EOF
 
 echo "Starting existing Argo CI workflow dockerfile-builder..."
 kubectl --context "$KUBE_CONTEXT" apply -f - <<EOF
