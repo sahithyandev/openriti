@@ -220,7 +220,7 @@ print_failure_diagnostics() {
 		kubectl --context "$KUBE_CONTEXT" logs deployment/argo-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
 		kubectl --context "$KUBE_CONTEXT" logs deployment/tekton-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
 		kubectl --context "$KUBE_CONTEXT" get pipelineruns,taskruns -A -o yaml >&2 || true
-		kubectl --context "$KUBE_CONTEXT" logs deployment/tekton-pipelines-controller -n tekton-pipelines --all-containers=true --tail=200 >&2 || true
+		kubectl --context "$KUBE_CONTEXT" logs deployment/tekton-pipelines-controller -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
 	fi
 	if [[ -n "$PORT_FORWARD_PID" ]]; then
 		kill "$PORT_FORWARD_PID" >/dev/null 2>&1 || true
