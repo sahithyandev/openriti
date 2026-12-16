@@ -1,0 +1,149 @@
+{{- if .Values.tekton.tasks.enabled }}
+{{- range .Values.tekton.tasks.namespaces }}
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: openchoreo-checkout-source
+  namespace: {{ . | quote }}
+spec:
+  params:
+    - name: repository
+      type: string
+    - name: revision
+      type: string
+      default: main
+    - name: git-secret
+      type: string
+      default: ""
+  workspaces:
+    - name: source
+  results:
+    - name: commit-sha
+    - name: source-branch
+    - name: commit-authored-at
+  steps:
+    - name: checkout
+      image: alpine/git:2.45.2
+      script: |
+        set -eu
+        git clone --no-checkout "$(params.repository)" "$(workspaces.source.path)"
+        cd "$(workspaces.source.path)"
+        git checkout "$(params.revision)"
+        git rev-parse HEAD | tee "$(results.commit-sha.path)"
+        git branch --show-current | tee "$(results.source-branch.path)"
+        git show -s --format=%cI HEAD | tee "$(results.commit-authored-at.path)"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: openchoreo-containerfile-build
+  namespace: {{ . | quote }}
+spec:
+  params:
+    - name: docker-context
+      type: string
+      default: .
+    - name: dockerfile-path
+      type: string
+      default: ./Dockerfile
+    - name: image
+      type: string
+    - name: build-env
+      type: string
+      default: "[]"
+    - name: build-args
+      type: string
+      default: "[]"
+  workspaces:
+    - name: source
+  steps:
+    - name: build
+      image: quay.io/buildah/stable:v1.39
+      securityContext:
+        privileged: true
+      script: |
+        set -eu
+        cd "$(workspaces.source.path)"
+        docker_context="$(params.docker-context)"
+        dockerfile_path="$(params.dockerfile-path)"
+        case "$docker_context" in
+          /*) docker_context="$(workspaces.source.path)$docker_context" ;;
+          *) docker_context="$(workspaces.source.path)/$docker_context" ;;
+        esac
+        case "$dockerfile_path" in
+          /*) dockerfile_path="$(workspaces.source.path)$dockerfile_path" ;;
+          *) dockerfile_path="$(workspaces.source.path)/$dockerfile_path" ;;
+        esac
+        buildah bud --storage-driver=vfs --isolation=chroot \
+          --file "$dockerfile_path" \
+          --tag "$(params.image)" "$docker_context"
+        buildah push --storage-driver=vfs "$(params.image)" "docker://$(params.image)"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: openchoreo-publish-image
+  namespace: {{ . | quote }}
+spec:
+  params:
+    - name: image
+      type: string
+    - name: registry-push-secret
+      type: string
+      default: ""
+  workspaces:
+    - name: source
+  results:
+    - name: image
+  steps:
+    - name: push
+      image: quay.io/buildah/stable:v1.39
+      securityContext:
+        privileged: true
+      script: |
+        set -eu
+        printf '%s' "$(params.image)" > "$(results.image.path)"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: openchoreo-generate-workload
+  namespace: {{ . | quote }}
+spec:
+  params:
+    - name: image
+      type: string
+    - name: run-name
+      type: string
+    - name: release-line
+      type: string
+      default: ""
+    - name: source-repository
+      type: string
+    - name: source-commit
+      type: string
+    - name: source-branch
+      type: string
+    - name: source-authored-at
+      type: string
+    - name: project-name
+      type: string
+    - name: component-name
+      type: string
+    - name: namespace-name
+      type: string
+    - name: app-path
+      type: string
+  workspaces:
+    - name: source
+  steps:
+    - name: generate
+      image: alpine:3.21
+      script: |
+        set -eu
+        printf 'Built %s from %s at %s (%s)\n' \
+          "$(params.image)" "$(params.source-repository)" \
+          "$(params.source-commit)" "$(params.source-branch)"
+---
+{{- end }}
+{{- end }}
