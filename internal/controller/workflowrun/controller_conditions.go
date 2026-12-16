@@ -56,7 +56,7 @@ func setWorkflowSucceededCondition(workflowRun *openchoreov1alpha1.WorkflowRun) 
 		Type:               string(ConditionWorkflowRunning),
 		Status:             metav1.ConditionFalse,
 		Reason:             string(ReasonWorkflowRunning),
-		Message:            "Argo Workflow running has completed",
+		Message:            "Workflow running has completed",
 		ObservedGeneration: workflowRun.Generation,
 	})
 	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
@@ -80,7 +80,7 @@ func setWorkflowFailedCondition(workflowRun *openchoreov1alpha1.WorkflowRun) {
 		Type:               string(ConditionWorkflowRunning),
 		Status:             metav1.ConditionFalse,
 		Reason:             string(ReasonWorkflowRunning),
-		Message:            "Argo Workflow running has completed",
+		Message:            "Workflow running has completed",
 		ObservedGeneration: workflowRun.Generation,
 	})
 	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
