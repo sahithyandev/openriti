@@ -213,9 +213,9 @@ spec:
         - name: image
           value: "ttl.sh/openchoreo-builds/${metadata.namespaceName}-${metadata.labels['openchoreo.dev/project']}-${metadata.labels['openchoreo.dev/component']}:${'openchoreo.dev/release-line' in metadata.labels ? 'v1-' + metadata.labels['openchoreo.dev/release-line'] : 'v1'}"
         - name: build-env
-          value: ${string(parameters.buildEnv)}
+          value: "${parameters.buildEnv}${''}"
         - name: build-args
-          value: ${string(parameters.buildArgs)}
+          value: "${parameters.buildArgs}${''}"
         - name: git-secret
           value: ${metadata.workflowRunName}-git-secret
         - name: registry-push-secret

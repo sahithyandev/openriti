@@ -54,7 +54,37 @@ func (b *TektonBackend) prepare(input RunInput) (*unstructured.Unstructured, str
 		return nil, "", fmt.Errorf("%w: PipelineRun namespace is required", ErrInvalid)
 	}
 	obj.SetNamespace(namespace)
+	pipelineParams, _, _ := unstructured.NestedSlice(obj.Object, "spec", "pipelineSpec", "params")
+	paramTypes := make(map[string]string, len(pipelineParams))
+	for _, raw := range pipelineParams {
+		param, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := param["name"].(string)
+		paramType, _ := param["type"].(string)
+		paramTypes[name] = paramType
+	}
 	params, _, _ := unstructured.NestedSlice(obj.Object, "spec", "params")
+	for i, raw := range params {
+		param, ok := raw.(map[string]any)
+		if !ok || paramTypes[fmt.Sprint(param["name"])] != "string" {
+			continue
+		}
+		value, found := param["value"]
+		if !found || value == nil {
+			continue
+		}
+		if _, ok := value.(string); ok {
+			continue
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, "", fmt.Errorf("%w: encode PipelineRun parameter %q: %v", ErrInvalid, param["name"], err)
+		}
+		param["value"] = string(encoded)
+		params[i] = param
+	}
 	for key, value := range input.Parameters {
 		if strings.TrimSpace(key) == "" {
 			return nil, "", fmt.Errorf("%w: parameter names must not be empty", ErrInvalid)

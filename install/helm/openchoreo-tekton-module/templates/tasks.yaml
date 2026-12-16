@@ -74,7 +74,9 @@ spec:
           /*) dockerfile_path="$(workspaces.source.path)$dockerfile_path" ;;
           *) dockerfile_path="$(workspaces.source.path)/$dockerfile_path" ;;
         esac
-        buildah bud --storage-driver=vfs --isolation=chroot \
+        registries_conf="$(mktemp)"
+        printf 'unqualified-search-registries = ["docker.io"]\n' > "$registries_conf"
+        buildah bud --registries-conf "$registries_conf" --storage-driver=vfs --isolation=chroot \
           --file "$dockerfile_path" \
           --tag "$(params.image)" "$docker_context"
         buildah push --storage-driver=vfs "$(params.image)" "docker://$(params.image)"

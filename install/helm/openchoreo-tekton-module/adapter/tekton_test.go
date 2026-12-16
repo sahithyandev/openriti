@@ -29,8 +29,17 @@ func testPipelineRun() map[string]any {
 		"kind":       "PipelineRun",
 		"metadata":   map[string]any{"name": "sample", "namespace": "builds"},
 		"spec": map[string]any{
-			"pipelineSpec": map[string]any{"tasks": []any{}},
-			"params":       []any{map[string]any{"name": "revision", "value": "main"}},
+			"pipelineSpec": map[string]any{
+				"params": []any{
+					map[string]any{"name": "revision", "type": "string"},
+					map[string]any{"name": "build-env", "type": "string"},
+				},
+				"tasks": []any{},
+			},
+			"params": []any{
+				map[string]any{"name": "revision", "value": "main"},
+				map[string]any{"name": "build-env", "value": []any{}},
+			},
 		},
 	}
 }
@@ -44,7 +53,8 @@ func TestTektonPrepareRequiresPipelineRunAndAppliesParameters(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, "abc123", params[0].(map[string]any)["value"])
-	require.Equal(t, "image", params[1].(map[string]any)["name"])
+	require.Equal(t, "[]", params[1].(map[string]any)["value"])
+	require.Equal(t, "image", params[2].(map[string]any)["name"])
 
 	_, _, err = backend.prepare(RunInput{RunTemplate: map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Workflow"}})
 	require.ErrorIs(t, err, ErrInvalid)
