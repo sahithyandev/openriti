@@ -19,6 +19,7 @@ RUN_ARGO=true
 RUN_TEKTON=true
 ENGINE_FLAG_SET=false
 RUN_NAMESPACE="default"
+TEKTON_WORKFLOW_NAMESPACE="workflows-default"
 RUN_NAME=""
 TEKTON_RUN_NAME=""
 PORT_FORWARD_PID=""
@@ -148,11 +149,11 @@ make k3d.update.controller K3D_CLUSTER_NAME="$CLUSTER_NAME"
 # this image; importing it is a direct k3d operation because there is no adapter
 # image-load target yet.
 if [[ "$RUN_ARGO" == true ]]; then
-make docker.build.argo-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openchoreo
-k3d image import "$ADAPTER_IMAGE" --cluster "$CLUSTER_NAME"
-helm repo add argo https://argoproj.github.io/argo-helm
-helm dependency build "$ROOT_DIR/install/helm/openchoreo-argo-module"
-helm upgrade --install argo-adapter "$ROOT_DIR/install/helm/openchoreo-argo-module" \
+	make docker.build.argo-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openchoreo
+	k3d image import "$ADAPTER_IMAGE" --cluster "$CLUSTER_NAME"
+	helm repo add argo https://argoproj.github.io/argo-helm
+	helm dependency build "$ROOT_DIR/install/helm/openchoreo-argo-module"
+	helm upgrade --install argo-adapter "$ROOT_DIR/install/helm/openchoreo-argo-module" \
 	--namespace "$WP_NAMESPACE" --create-namespace \
 	--kube-context "$KUBE_CONTEXT" \
 	--set engine.namespace="$WP_NAMESPACE" \
@@ -162,14 +163,19 @@ helm upgrade --install argo-adapter "$ROOT_DIR/install/helm/openchoreo-argo-modu
 	--set image.pullPolicy=IfNotPresent \
 	--set-string 'adapter.capabilities[0]=logs' \
 	--wait --timeout 5m
+	kubectl --context "$KUBE_CONTEXT" rollout restart deployment/argo-adapter -n "$WP_NAMESPACE"
+	kubectl --context "$KUBE_CONTEXT" rollout status deployment/argo-adapter -n "$WP_NAMESPACE" --timeout=5m
 fi
 
 if [[ "$RUN_TEKTON" == true ]]; then
 	make docker.build.tekton-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openchoreo
 	k3d image import "$TEKTON_ADAPTER_IMAGE" --cluster "$CLUSTER_NAME"
-helm repo add cdf-tekton https://cdfoundation.github.io/tekton-helm-chart --force-update
-helm dependency build "$ROOT_DIR/install/helm/openchoreo-tekton-module"
-helm upgrade --install tekton-adapter "$ROOT_DIR/install/helm/openchoreo-tekton-module" \
+	helm repo add cdf-tekton https://cdfoundation.github.io/tekton-helm-chart --force-update
+	helm dependency build "$ROOT_DIR/install/helm/openchoreo-tekton-module"
+	if ! kubectl --context "$KUBE_CONTEXT" get namespace "$TEKTON_WORKFLOW_NAMESPACE" >/dev/null 2>&1; then
+		kubectl --context "$KUBE_CONTEXT" create namespace "$TEKTON_WORKFLOW_NAMESPACE"
+	fi
+	helm upgrade --install tekton-adapter "$ROOT_DIR/install/helm/openchoreo-tekton-module" \
 	--namespace "$WP_NAMESPACE" --create-namespace \
 	--kube-context "$KUBE_CONTEXT" \
 	--set engine.namespace="$WP_NAMESPACE" \
@@ -177,17 +183,19 @@ helm upgrade --install tekton-adapter "$ROOT_DIR/install/helm/openchoreo-tekton-
 	--set image.repository=ghcr.io/openchoreo/tekton-module-adapter \
 	--set image.tag=latest-dev \
 	--set image.pullPolicy=IfNotPresent \
-	--set tekton.tasks.namespaces[0]=default \
+	--set "tekton.tasks.namespaces[0]=${TEKTON_WORKFLOW_NAMESPACE}" \
 	--wait --timeout 10m
+	kubectl --context "$KUBE_CONTEXT" rollout restart deployment/tekton-adapter -n "$WP_NAMESPACE"
+	kubectl --context "$KUBE_CONTEXT" rollout status deployment/tekton-adapter -n "$WP_NAMESPACE" --timeout=5m
 fi
 
 if [[ "$RUN_ARGO" == true ]]; then
-kubectl --context "$KUBE_CONTEXT" apply \
-	-f "$ROOT_DIR/samples/getting-started/workflow-engines/argo.yaml"
+	kubectl --context "$KUBE_CONTEXT" apply \
+		-f "$ROOT_DIR/samples/getting-started/workflow-engines/argo.yaml"
 fi
 if [[ "$RUN_TEKTON" == true ]]; then
-kubectl --context "$KUBE_CONTEXT" apply \
-	-f "$ROOT_DIR/samples/getting-started/workflow-engines/tekton.yaml"
+	kubectl --context "$KUBE_CONTEXT" apply \
+		-f "$ROOT_DIR/samples/getting-started/workflow-engines/tekton.yaml"
 fi
 
 if [[ "$RUN_TEKTON" == true ]]; then
@@ -231,7 +239,8 @@ fi
 print_failure_diagnostics() {
 	local status=$?
 	if [[ "$TEKTON_COMPONENT_WORKFLOW_OVERRIDE" == true ]]; then
-		sed '/^---$/,$d' "$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml" |
+		sed -e 's/name: dockerfile-builder/name: dockerfile-builder-tekton/g' \
+			-e '/^---$/,$d' "$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml" |
 			kubectl --context "$KUBE_CONTEXT" apply -f - \
 			>/dev/null 2>&1 || true
 	fi
@@ -245,7 +254,7 @@ print_failure_diagnostics() {
 		kubectl --context "$KUBE_CONTEXT" logs deployment/controller-manager -n "$CP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
 		kubectl --context "$KUBE_CONTEXT" logs deployment/argo-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
 		kubectl --context "$KUBE_CONTEXT" logs deployment/tekton-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
-		kubectl --context "$KUBE_CONTEXT" get pipelineruns,taskruns -A -o yaml >&2 || true
+	kubectl --context "$KUBE_CONTEXT" get pipelineruns,taskruns -A -o yaml >&2 || true
 		kubectl --context "$KUBE_CONTEXT" logs deployment/tekton-pipelines-controller -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
 	fi
 	if [[ -n "$PORT_FORWARD_PID" ]]; then
@@ -260,12 +269,22 @@ suffix="$(date +%s)"
 RUN_NAME="greeting-service-build-01"
 TEKTON_RUN_NAME="adapter-tekton-${suffix}"
 if [[ "$RUN_ARGO" == true ]]; then
-kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/argo"
+	kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/argo"
 fi
 if [[ "$RUN_TEKTON" == true ]]; then
-kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/tekton"
+	kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/tekton"
 fi
 kubectl --context "$KUBE_CONTEXT" apply -f "$ROOT_DIR/samples/getting-started/component-types/service.yaml"
+
+suffix="$(date +%s)"
+RUN_NAME="greeting-service-build-${suffix}"
+TEKTON_RUN_NAME="adapter-tekton-${suffix}"
+if [[ "$RUN_ARGO" == true ]]; then
+	echo "Starting the go-docker-greeter sample WorkflowRun with the Argo ClusterWorkflow..."
+	sed "s/name: greeting-service-build-01/name: ${RUN_NAME}/" \
+		"$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml" |
+		kubectl --context "$KUBE_CONTEXT" apply -f -
+fi
 
 if [[ "$RUN_TEKTON" == true ]]; then
 echo "Starting the go-docker-greeter sample WorkflowRun with the Tekton ClusterWorkflow..."
@@ -286,14 +305,15 @@ if [[ ! "$tekton_run_reference" =~ ^oc-[0-9a-f]{32}$ ]]; then
 	echo "Tekton WorkflowRun did not receive an adapter run reference." >&2
 	exit 1
 fi
-sed '/^---$/,$d' "$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml" |
-	kubectl --context "$KUBE_CONTEXT" apply -f -
-TEKTON_COMPONENT_WORKFLOW_OVERRIDE=false
+if [[ "$RUN_ARGO" == true ]]; then
+	sed '/^---$/,$d' "$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml" |
+		kubectl --context "$KUBE_CONTEXT" apply -f -
+else
+	sed -e 's/name: dockerfile-builder/name: dockerfile-builder-tekton/g' \
+		-e '/^---$/,$d' "$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml" |
+		kubectl --context "$KUBE_CONTEXT" apply -f -
 fi
-
-if [[ "$RUN_ARGO" == true && "$RUN_TEKTON" == false ]]; then
-	kubectl --context "$KUBE_CONTEXT" apply \
-		-f "$ROOT_DIR/samples/from-source/services/go-docker-greeter/greeting-service.yaml"
+TEKTON_COMPONENT_WORKFLOW_OVERRIDE=false
 fi
 
 if [[ "$RUN_ARGO" == true ]]; then
@@ -382,22 +402,22 @@ echo "Argo engine adapter smoke test passed."
 fi
 
 if [[ "$RUN_TEKTON" == true ]]; then
-echo "Waiting for Tekton PipelineRun ${tekton_run_reference} to complete..."
+echo "Waiting for Tekton WorkflowRun ${TEKTON_RUN_NAME} to complete..."
 if ! kubectl --context "$KUBE_CONTEXT" wait --for=condition=WorkflowCompleted=True \
 	"workflowrun/${TEKTON_RUN_NAME}" -n "$RUN_NAMESPACE" --timeout=15m; then
 	kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" -o yaml
-	kubectl --context "$KUBE_CONTEXT" get pipelinerun "$tekton_run_reference" -n "$RUN_NAMESPACE" -o yaml || true
+	kubectl --context "$KUBE_CONTEXT" get pipelinerun "$tekton_run_reference" -n "$TEKTON_WORKFLOW_NAMESPACE" -o yaml || true
 	echo "Tekton WorkflowRun did not complete before timeout." >&2
 	exit 1
 fi
 tekton_state="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" \
 	-o jsonpath='{.status.conditions[?(@.type=="WorkflowCompleted")].reason}')"
 if [[ "$tekton_state" != "WorkflowSucceeded" ]]; then
-	kubectl --context "$KUBE_CONTEXT" get pipelinerun "$tekton_run_reference" -n "$RUN_NAMESPACE" -o yaml || true
+	kubectl --context "$KUBE_CONTEXT" get pipelinerun "$tekton_run_reference" -n "$TEKTON_WORKFLOW_NAMESPACE" -o yaml || true
 	echo "Tekton PipelineRun ended with state ${tekton_state}." >&2
 	exit 1
 fi
-kubectl --context "$KUBE_CONTEXT" get pipelinerun "$tekton_run_reference" -n "$RUN_NAMESPACE" -o wide
+kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" -o wide
 echo "Tekton engine adapter smoke test passed."
 
 fi

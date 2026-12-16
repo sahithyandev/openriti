@@ -111,7 +111,7 @@ tekton:
   tasks:
     enabled: true
     namespaces:
-      - default
+      - workflows-default
 
 # Placeholder network policy settings for adapter ingress and egress.
 networkPolicy:
