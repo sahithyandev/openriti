@@ -18,6 +18,9 @@ spec:
     - jsonPath: .status.conditions[?(@.type=="WorkflowCompleted")].reason
       name: Status
       type: string
+    - jsonPath: .status.engineName
+      name: Engine
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -97,6 +100,9 @@ spec:
           status:
             description: status defines the observed state of WorkflowRun
             properties:
+              engineName:
+                description: EngineName is the workflow engine selected to execute this run.
+                type: string
               completedAt:
                 description: |-
                   CompletedAt is the timestamp when this workflow run finished execution (succeeded or failed).

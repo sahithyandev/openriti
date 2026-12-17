@@ -110,6 +110,10 @@ type WorkflowTask struct {
 
 // WorkflowRunStatus defines the observed state of WorkflowRun.
 type WorkflowRunStatus struct {
+	// EngineName is the workflow engine selected to execute this run.
+	// +optional
+	EngineName string `json:"engineName,omitempty"`
+
 	// Conditions represent the current state of the WorkflowRun resource.
 	// +listType=map
 	// +listMapKey=type
@@ -146,6 +150,7 @@ type WorkflowRunStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Status",type=string,JSONPath=`.status.conditions[?(@.type=="WorkflowCompleted")].reason`
+// +kubebuilder:printcolumn:name="Engine",type=string,JSONPath=`.status.engineName`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // WorkflowRun is the Schema for the workflowruns API

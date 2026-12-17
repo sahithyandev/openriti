@@ -161,6 +161,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 	if workflowSpec.EngineRef != nil && workflowSpec.EngineRef.Name != "" {
 		engineName = workflowSpec.EngineRef.Name
 	}
+	workflowRun.Status.EngineName = engineName
 	engine := &openchoreodevv1alpha1.ClusterWorkflowEngine{}
 	if err := r.Get(ctx, types.NamespacedName{Name: engineName}, engine); err != nil {
 		setWorkflowEngineResolutionFailedCondition(workflowRun, fmt.Errorf("%q: %w", engineName, err))
