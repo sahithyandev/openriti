@@ -33,6 +33,7 @@ DOCKER_BUILD_IMAGES := \
 	event-forwarder:$(PROJECT_DIR)/cmd/event-forwarder/Dockerfile:$(PROJECT_DIR) \
 	argo-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-argo-module/adapter/Dockerfile:$(PROJECT_DIR) \
 	tekton-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-tekton-module/adapter/Dockerfile:$(PROJECT_DIR) \
+	github-actions-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-github-actions-module/adapter/Dockerfile:$(PROJECT_DIR) \
 	sre-agent:$(PROJECT_DIR)/agents/sre-agent/Dockerfile:$(PROJECT_DIR)/agents \
 	finops-agent:$(PROJECT_DIR)/agents/finops-agent/Dockerfile:$(PROJECT_DIR)/agents \
 	portal-assistant:$(PROJECT_DIR)/agents/portal-assistant/Dockerfile:$(PROJECT_DIR)/agents \
@@ -84,6 +85,7 @@ docker.build.observer: go.build-multiarch.observer
 docker.build.event-forwarder: go.build-multiarch.event-forwarder
 docker.build.argo-module-adapter: go.build-multiarch.argo-module-adapter
 docker.build.tekton-module-adapter: go.build-multiarch.tekton-module-adapter
+docker.build.github-actions-module-adapter: go.build-multiarch.github-actions-module-adapter
 docker.build.sre-agent:  # Python project - no Go build dependency
 docker.build.finops-agent:  # Python project - no Go build dependency
 docker.build.portal-assistant:  # Python project - no Go build dependency

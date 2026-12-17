@@ -1,0 +1,6 @@
+apiVersion: v2
+name: openchoreo-github-actions-module
+description: Helm chart for the OpenChoreo GitHub Actions workflow engine module
+type: application
+version: 0.1.0
+appVersion: "latest-dev"
