@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# Personal helper to bootstrap the local E2E cluster and exercise both workflow engine adapters.
+# Personal helper to bootstrap the local E2E cluster and exercise workflow engine adapters.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -f "$ROOT_DIR/.env.local" ]]; then
+	set -a
+	# This is a trusted, shell-compatible local config file. Keep it out of git.
+	# shellcheck disable=SC1091
+	source "$ROOT_DIR/.env.local"
+	set +a
+fi
 CLUSTER_NAME="openchoreo-e2e"
 KUBE_CONTEXT="k3d-${CLUSTER_NAME}"
 CP_NAMESPACE="openchoreo-control-plane"
 WP_NAMESPACE="openchoreo-workflow-plane"
 ADAPTER_IMAGE="ghcr.io/openchoreo/argo-module-adapter:latest-dev"
 TEKTON_ADAPTER_IMAGE="ghcr.io/openchoreo/tekton-module-adapter:latest-dev"
+GITHUB_ACTIONS_ADAPTER_IMAGE="ghcr.io/openchoreo/github-actions-module-adapter:latest-dev"
 HELM_CHART_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/openchoreo/local-cwe-test/charts"
 CERT_MANAGER_VERSION="v1.19.4"
 ESO_VERSION="2.0.1"
@@ -17,26 +25,42 @@ THUNDER_VERSION="1.0.1"
 FAILURE_CYCLE=false
 RUN_ARGO=true
 RUN_TEKTON=true
+RUN_GITHUB_ACTIONS=false
 ENGINE_FLAG_SET=false
 RUN_NAMESPACE="default"
 TEKTON_WORKFLOW_NAMESPACE="workflows-default"
 RUN_NAME=""
 TEKTON_RUN_NAME=""
+GITHUB_ACTIONS_RUN_NAME=""
 PORT_FORWARD_PID=""
 run_reference=""
 TEKTON_COMPONENT_WORKFLOW_OVERRIDE=false
+GITHUB_ACTIONS_OWNER="${GITHUB_ACTIONS_OWNER:-}"
+GITHUB_ACTIONS_REPOSITORY="${GITHUB_ACTIONS_REPOSITORY:-}"
+GITHUB_ACTIONS_WORKFLOW="${GITHUB_ACTIONS_WORKFLOW:-openchoreo-github-actions-smoke-test.yml}"
+GITHUB_ACTIONS_REF="${GITHUB_ACTIONS_REF:-main}"
+GITHUB_ACTIONS_APP_ID="${GITHUB_ACTIONS_APP_ID:-}"
+GITHUB_ACTIONS_INSTALLATION_ID="${GITHUB_ACTIONS_INSTALLATION_ID:-}"
+GITHUB_ACTIONS_PRIVATE_KEY_PATH="${GITHUB_ACTIONS_PRIVATE_KEY_PATH:-}"
+GITHUB_ACTIONS_API_URL="${GITHUB_ACTIONS_API_URL:-https://api.github.com}"
+GITHUB_ACTIONS_SECRET_NAME="github-actions-module-test"
+GITHUB_ACTIONS_PORT_FORWARD_PID=""
+GITHUB_ACTIONS_RUN_REF=""
 
 usage() {
 	cat <<EOF
-Usage: $0 [--argo] [--tekton] [--failure-cycle]
+Usage: $0 [--argo] [--tekton] [--github-actions] [--failure-cycle]
 
 Bootstraps OpenChoreo on the local '${CLUSTER_NAME}' k3d cluster when needed,
-updates the controller, deploys the Argo and Tekton modules, then checks engine
-selection, WorkflowRun submission/status, and adapter logs.
+updates the controller, deploys the selected workflow engine modules, then checks
+engine selection, WorkflowRun submission/status, and adapter logs. GitHub Actions
+reads optional local settings from .env.local, or accepts the environment variables
+documented in install/helm/openchoreo-github-actions-module/README.md.
 
 Options:
   --argo           Install the Argo module and run its workflow smoke test.
   --tekton         Install the Tekton module and run its workflow smoke test.
+  --github-actions Install the GitHub Actions module and dispatch its smoke workflow.
   --failure-cycle  Also scale the adapter down and back up, checking that CWE
                    status changes to False and then returns to True.
 EOF
@@ -51,6 +75,10 @@ while (($#)); do
 		--tekton)
 			if [[ "$ENGINE_FLAG_SET" == false ]]; then RUN_ARGO=false; RUN_TEKTON=false; ENGINE_FLAG_SET=true; fi
 			RUN_TEKTON=true
+			;;
+		--github-actions)
+			if [[ "$ENGINE_FLAG_SET" == false ]]; then RUN_ARGO=false; RUN_TEKTON=false; RUN_GITHUB_ACTIONS=false; ENGINE_FLAG_SET=true; fi
+			RUN_GITHUB_ACTIONS=true
 			;;
 		--failure-cycle)
 			FAILURE_CYCLE=true
@@ -69,6 +97,27 @@ while (($#)); do
 done
 
 cd "$ROOT_DIR"
+
+if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
+	for variable in GITHUB_ACTIONS_OWNER GITHUB_ACTIONS_REPOSITORY GITHUB_ACTIONS_APP_ID GITHUB_ACTIONS_INSTALLATION_ID GITHUB_ACTIONS_PRIVATE_KEY_PATH; do
+		if [[ -z "${!variable}" ]]; then
+			echo "Required for --github-actions: $variable" >&2
+			exit 2
+		fi
+	done
+	if [[ ! -r "$GITHUB_ACTIONS_PRIVATE_KEY_PATH" ]]; then
+		echo "Cannot read GitHub App private key: $GITHUB_ACTIONS_PRIVATE_KEY_PATH" >&2
+		exit 2
+	fi
+	if [[ ! "$GITHUB_ACTIONS_OWNER" =~ ^[A-Za-z0-9_.-]+$ || ! "$GITHUB_ACTIONS_REPOSITORY" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+		echo "GITHUB_ACTIONS_OWNER and GITHUB_ACTIONS_REPOSITORY must be GitHub owner/repository names." >&2
+		exit 2
+	fi
+	if [[ ! "$GITHUB_ACTIONS_WORKFLOW" =~ ^[A-Za-z0-9_./-]+$ || ! "$GITHUB_ACTIONS_REF" =~ ^[A-Za-z0-9_./-]+$ ]]; then
+		echo "GITHUB_ACTIONS_WORKFLOW and GITHUB_ACTIONS_REF contain unsupported characters." >&2
+		exit 2
+	fi
+fi
 
 for command in make k3d kubectl helm docker; do
 	command -v "$command" >/dev/null || {
@@ -189,6 +238,30 @@ if [[ "$RUN_TEKTON" == true ]]; then
 	kubectl --context "$KUBE_CONTEXT" rollout status deployment/tekton-adapter -n "$WP_NAMESPACE" --timeout=5m
 fi
 
+if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
+	make docker.build.github-actions-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openchoreo
+	k3d image import "$GITHUB_ACTIONS_ADAPTER_IMAGE" --cluster "$CLUSTER_NAME"
+	kubectl --context "$KUBE_CONTEXT" create secret generic "$GITHUB_ACTIONS_SECRET_NAME" \
+		--namespace "$WP_NAMESPACE" \
+		--from-literal="GITHUB_APP_ID=$GITHUB_ACTIONS_APP_ID" \
+		--from-literal="GITHUB_INSTALLATION_ID=$GITHUB_ACTIONS_INSTALLATION_ID" \
+		--from-file="GITHUB_PRIVATE_KEY=$GITHUB_ACTIONS_PRIVATE_KEY_PATH" \
+		--dry-run=client -o yaml |
+		kubectl --context "$KUBE_CONTEXT" apply -f -
+	helm upgrade --install github-actions-adapter "$ROOT_DIR/install/helm/openchoreo-github-actions-module" \
+		--namespace "$WP_NAMESPACE" --create-namespace \
+		--kube-context "$KUBE_CONTEXT" \
+		--set fullnameOverride=github-actions-adapter \
+		--set image.repository=ghcr.io/openchoreo/github-actions-module-adapter \
+		--set image.tag=latest-dev \
+		--set image.pullPolicy=IfNotPresent \
+		--set-string "adapter.apiURL=$GITHUB_ACTIONS_API_URL" \
+		--set "adapter.secretRefs[0]=$GITHUB_ACTIONS_SECRET_NAME" \
+		--wait --timeout 5m
+	kubectl --context "$KUBE_CONTEXT" rollout restart deployment/github-actions-adapter -n "$WP_NAMESPACE"
+	kubectl --context "$KUBE_CONTEXT" rollout status deployment/github-actions-adapter -n "$WP_NAMESPACE" --timeout=5m
+fi
+
 if [[ "$RUN_ARGO" == true ]]; then
 	kubectl --context "$KUBE_CONTEXT" apply \
 		-f "$ROOT_DIR/samples/getting-started/workflow-engines/argo.yaml"
@@ -196,6 +269,10 @@ fi
 if [[ "$RUN_TEKTON" == true ]]; then
 	kubectl --context "$KUBE_CONTEXT" apply \
 		-f "$ROOT_DIR/samples/getting-started/workflow-engines/tekton.yaml"
+fi
+if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
+	kubectl --context "$KUBE_CONTEXT" apply \
+		-f "$ROOT_DIR/samples/getting-started/workflow-engines/github-actions.yaml"
 fi
 
 if [[ "$RUN_TEKTON" == true ]]; then
@@ -205,12 +282,27 @@ if ! kubectl --context "$KUBE_CONTEXT" wait --for=condition=AdapterHealthy=True 
 	echo "Tekton CWE did not become healthy." >&2
 	exit 1
 fi
+
 tekton_capabilities="$(kubectl --context "$KUBE_CONTEXT" get cwe tekton -o jsonpath='{.status.capabilities}')"
 if [[ "$tekton_capabilities" != *logs* ]]; then
 	echo "Tekton adapter did not advertise the logs capability: ${tekton_capabilities:-<empty>}" >&2
 	exit 1
 fi
+fi
 
+if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
+	echo "Waiting for GitHub Actions AdapterHealthy=True..."
+	if ! kubectl --context "$KUBE_CONTEXT" wait --for=condition=AdapterHealthy=True cwe/github-actions --timeout=2m; then
+		kubectl --context "$KUBE_CONTEXT" get cwe github-actions -o yaml
+		kubectl --context "$KUBE_CONTEXT" logs deployment/github-actions-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 || true
+		echo "GitHub Actions CWE did not become healthy." >&2
+		exit 1
+	fi
+	github_actions_capabilities="$(kubectl --context "$KUBE_CONTEXT" get cwe github-actions -o jsonpath='{.status.capabilities}')"
+	if [[ "$github_actions_capabilities" != *logs* ]]; then
+		echo "GitHub Actions adapter did not advertise the logs capability: ${github_actions_capabilities:-<empty>}" >&2
+		exit 1
+	fi
 fi
 
 wait_for_condition() {
@@ -246,22 +338,39 @@ print_failure_diagnostics() {
 	fi
 	if ((status != 0)); then
 		echo "Workflow engine smoke test failed. Collecting diagnostics..." >&2
-		kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" -o yaml >&2 || true
-		kubectl --context "$KUBE_CONTEXT" get clusterworkflow dockerfile-builder -o yaml >&2 || true
-		kubectl --context "$KUBE_CONTEXT" get clusterworkflow dockerfile-builder-tekton -o yaml >&2 || true
-		kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" -o yaml >&2 || true
-		kubectl --context "$KUBE_CONTEXT" get workflow "$run_reference" -n "$WP_NAMESPACE" -o yaml >&2 || true
 		kubectl --context "$KUBE_CONTEXT" logs deployment/controller-manager -n "$CP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
-		kubectl --context "$KUBE_CONTEXT" logs deployment/argo-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
-		kubectl --context "$KUBE_CONTEXT" logs deployment/tekton-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
-	kubectl --context "$KUBE_CONTEXT" get pipelineruns,taskruns -A -o yaml >&2 || true
-		kubectl --context "$KUBE_CONTEXT" logs deployment/tekton-pipelines-controller -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
+		if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
+			if [[ -n "$GITHUB_ACTIONS_RUN_NAME" ]]; then
+				kubectl --context "$KUBE_CONTEXT" get workflowrun "$GITHUB_ACTIONS_RUN_NAME" -n "$RUN_NAMESPACE" -o yaml >&2 || true
+			else
+				echo "GitHub Actions WorkflowRun was not submitted; failure occurred before its name was assigned." >&2
+			fi
+			kubectl --context "$KUBE_CONTEXT" logs deployment/github-actions-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
+			kubectl --context "$KUBE_CONTEXT" get cwe github-actions -o yaml >&2 || true
+		fi
+		if [[ "$RUN_ARGO" == true ]]; then
+			kubectl --context "$KUBE_CONTEXT" get workflowrun "$RUN_NAME" -n "$RUN_NAMESPACE" -o yaml >&2 || true
+			kubectl --context "$KUBE_CONTEXT" get clusterworkflow dockerfile-builder -o yaml >&2 || true
+			kubectl --context "$KUBE_CONTEXT" get workflow "$run_reference" -n "$WP_NAMESPACE" -o yaml >&2 || true
+			kubectl --context "$KUBE_CONTEXT" logs deployment/argo-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
+		fi
+		if [[ "$RUN_TEKTON" == true ]]; then
+			kubectl --context "$KUBE_CONTEXT" get workflowrun "$TEKTON_RUN_NAME" -n "$RUN_NAMESPACE" -o yaml >&2 || true
+			kubectl --context "$KUBE_CONTEXT" get clusterworkflow dockerfile-builder-tekton -o yaml >&2 || true
+			kubectl --context "$KUBE_CONTEXT" logs deployment/tekton-adapter -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
+			kubectl --context "$KUBE_CONTEXT" get pipelineruns,taskruns -A -o yaml >&2 || true
+			kubectl --context "$KUBE_CONTEXT" logs deployment/tekton-pipelines-controller -n "$WP_NAMESPACE" --all-containers=true --tail=200 >&2 || true
+		fi
 	fi
 	if [[ -n "$PORT_FORWARD_PID" ]]; then
 		kill "$PORT_FORWARD_PID" >/dev/null 2>&1 || true
 	fi
+	if [[ -n "$GITHUB_ACTIONS_PORT_FORWARD_PID" ]]; then
+		kill "$GITHUB_ACTIONS_PORT_FORWARD_PID" >/dev/null 2>&1 || true
+	fi
 	exit "$status"
 }
+trap 'status=$?; echo "Command failed at line ${LINENO}: ${BASH_COMMAND}" >&2; exit "$status"' ERR
 trap print_failure_diagnostics EXIT
 
 # Apply the selected getting-started CI workflow resources.
@@ -273,6 +382,9 @@ if [[ "$RUN_ARGO" == true ]]; then
 fi
 if [[ "$RUN_TEKTON" == true ]]; then
 	kubectl --context "$KUBE_CONTEXT" apply -R -f "$ROOT_DIR/samples/getting-started/ci-workflows/tekton"
+fi
+if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
+	kubectl --context "$KUBE_CONTEXT" apply -f "$ROOT_DIR/samples/getting-started/ci-workflows/github-actions/adapter-smoke-test.yaml"
 fi
 kubectl --context "$KUBE_CONTEXT" apply -f "$ROOT_DIR/samples/getting-started/component-types/service.yaml"
 
@@ -314,6 +426,82 @@ else
 		kubectl --context "$KUBE_CONTEXT" apply -f -
 fi
 TEKTON_COMPONENT_WORKFLOW_OVERRIDE=false
+fi
+
+if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
+	GITHUB_ACTIONS_RUN_NAME="github-actions-smoke-${suffix}"
+	GITHUB_ACTIONS_MESSAGE="OpenChoreo local adapter smoke test ${suffix}"
+	echo "Starting a WorkflowRun that dispatches ${GITHUB_ACTIONS_OWNER}/${GITHUB_ACTIONS_REPOSITORY}:${GITHUB_ACTIONS_WORKFLOW}..."
+	kubectl --context "$KUBE_CONTEXT" apply -f - <<EOF
+apiVersion: openchoreo.dev/v1alpha1
+kind: WorkflowRun
+metadata:
+  name: ${GITHUB_ACTIONS_RUN_NAME}
+  namespace: ${RUN_NAMESPACE}
+spec:
+  workflow:
+    kind: ClusterWorkflow
+    name: github-actions-adapter-smoke-test
+    parameters:
+      owner: "${GITHUB_ACTIONS_OWNER}"
+      repository: "${GITHUB_ACTIONS_REPOSITORY}"
+      workflow: "${GITHUB_ACTIONS_WORKFLOW}"
+      ref: "${GITHUB_ACTIONS_REF}"
+      smokeMessage: "${GITHUB_ACTIONS_MESSAGE}"
+EOF
+	echo "Waiting for the GitHub Actions WorkflowRun to complete..."
+	if ! kubectl --context "$KUBE_CONTEXT" wait --for=condition=WorkflowCompleted=True \
+		"workflowrun/${GITHUB_ACTIONS_RUN_NAME}" -n "$RUN_NAMESPACE" --timeout=15m; then
+		kubectl --context "$KUBE_CONTEXT" get workflowrun "$GITHUB_ACTIONS_RUN_NAME" -n "$RUN_NAMESPACE" -o yaml
+		echo "GitHub Actions WorkflowRun did not complete before timeout." >&2
+		exit 1
+	fi
+	github_actions_state="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$GITHUB_ACTIONS_RUN_NAME" -n "$RUN_NAMESPACE" \
+		-o jsonpath='{.status.conditions[?(@.type=="WorkflowCompleted")].reason}')"
+	if [[ "$github_actions_state" != "WorkflowSucceeded" ]]; then
+		kubectl --context "$KUBE_CONTEXT" get workflowrun "$GITHUB_ACTIONS_RUN_NAME" -n "$RUN_NAMESPACE" -o yaml
+		echo "GitHub Actions WorkflowRun ended with state ${github_actions_state}." >&2
+		exit 1
+	fi
+	GITHUB_ACTIONS_RUN_REF="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$GITHUB_ACTIONS_RUN_NAME" -n "$RUN_NAMESPACE" \
+		-o jsonpath='{.status.runReference.name}')"
+	if [[ -z "$GITHUB_ACTIONS_RUN_REF" ]]; then
+		echo "GitHub Actions WorkflowRun did not receive an adapter run reference." >&2
+		exit 1
+	fi
+	github_actions_task="$(kubectl --context "$KUBE_CONTEXT" get workflowrun "$GITHUB_ACTIONS_RUN_NAME" -n "$RUN_NAMESPACE" \
+		-o jsonpath='{.status.tasks[0].name}')"
+	if [[ -z "$github_actions_task" ]]; then
+		echo "GitHub Actions adapter did not report a task for the completed run." >&2
+		exit 1
+	fi
+	kubectl --context "$KUBE_CONTEXT" get workflowrun "$GITHUB_ACTIONS_RUN_NAME" -n "$RUN_NAMESPACE" -o wide
+	echo "WorkflowRun received adapter runRef ${GITHUB_ACTIONS_RUN_REF} and task ${github_actions_task}."
+
+	echo "Port-forwarding the GitHub Actions adapter and checking run logs..."
+	github_actions_port_forward_log="${TMPDIR:-/tmp}/openchoreo-github-actions-adapter-port-forward.log"
+	kubectl --context "$KUBE_CONTEXT" port-forward -n "$WP_NAMESPACE" service/github-actions-adapter 18081:8080 \
+		>"$github_actions_port_forward_log" 2>&1 &
+	GITHUB_ACTIONS_PORT_FORWARD_PID=$!
+	for ((i = 0; i < 30; i++)); do
+		if curl -fsS http://127.0.0.1:18081/healthz >/dev/null 2>&1; then
+			break
+		fi
+		sleep 1
+	done
+	if ! curl -fsS http://127.0.0.1:18081/healthz >/dev/null; then
+		cat "$github_actions_port_forward_log" >&2 || true
+		echo "Could not reach the GitHub Actions adapter through kubectl port-forward." >&2
+		exit 1
+	fi
+	github_actions_log_response="$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' \
+		"http://127.0.0.1:18081/api/v1alpha1/workflow-runs/${GITHUB_ACTIONS_RUN_REF}/logs/query")"
+	echo "GitHub Actions adapter logs response: ${github_actions_log_response}"
+	if [[ "$github_actions_log_response" != *"${GITHUB_ACTIONS_MESSAGE}"* ]]; then
+		echo "Expected smoke-test message was not present in GitHub Actions adapter logs." >&2
+		exit 1
+	fi
+	echo "GitHub Actions engine adapter smoke test passed."
 fi
 
 if [[ "$RUN_ARGO" == true ]]; then
