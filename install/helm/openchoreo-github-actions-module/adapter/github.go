@@ -674,6 +674,7 @@ func (b *GitHubBackend) Logs(ctx context.Context, ref string, q QueryRequest) (Q
 			if line == "" {
 				continue
 			}
+			fmt.Println(line)
 			entry := map[string]any{"taskName": job.Name, "stream": "combined", "message": line}
 			if timestamp, message, ok := splitLogTimestamp(line); ok {
 				if q.SinceTime != nil && timestamp.Before(*q.SinceTime) {

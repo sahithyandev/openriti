@@ -1,0 +1,42 @@
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterWorkflow
+metadata:
+  name: github-actions-adapter-smoke-test
+  labels:
+    openchoreo.dev/workflow-type: "ci"
+  annotations:
+    openchoreo.dev/description: "Exercise the GitHub Actions workflow engine adapter"
+spec:
+  engineRef:
+    name: github-actions
+  workflowPlaneRef:
+    kind: ClusterWorkflowPlane
+    name: default
+  ttlAfterCompletion: "1h"
+  parameters:
+    openAPIV3Schema:
+      type: object
+      required: [owner, repository, workflow, ref, smokeMessage]
+      properties:
+        owner:
+          type: string
+        repository:
+          type: string
+        workflow:
+          type: string
+        ref:
+          type: string
+        smokeMessage:
+          type: string
+  runTemplate:
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: github-actions-dispatch
+      namespace: "${metadata.namespace}"
+    owner: "${parameters.owner}"
+    repository: "${parameters.repository}"
+    workflow: "${parameters.workflow}"
+    ref: "${parameters.ref}"
+    inputs:
+      smokeMessage: "${parameters.smokeMessage}"

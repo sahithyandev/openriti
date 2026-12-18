@@ -1,0 +1,28 @@
+name: OpenChoreo GitHub Actions adapter smoke test
+run-name: OpenChoreo-${{ inputs.openchoreoWorkflowRunUid }}-${{ inputs.openchoreoContentHash }}
+on:
+  workflow_dispatch:
+    inputs:
+      openchoreoWorkflowRunUid:
+        description: OpenChoreo WorkflowRun UID
+        required: true
+        type: string
+      openchoreoContentHash:
+        description: OpenChoreo run content hash
+        required: true
+        type: string
+      smokeMessage:
+        description: Message to write to the workflow log
+        required: true
+        type: string
+permissions: {}
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Emit the requested message
+        env:
+          SMOKE_MESSAGE: ${{ inputs.smokeMessage }}
+        run: |
+          printf '%s\n' "$SMOKE_MESSAGE"
+          printf 'WorkflowRun UID: %s\n' '${{ inputs.openchoreoWorkflowRunUid }}'

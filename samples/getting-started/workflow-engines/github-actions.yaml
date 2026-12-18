@@ -1,0 +1,15 @@
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterWorkflowEngine
+metadata:
+  name: github-actions
+spec:
+  workflowPlaneRef:
+    kind: ClusterWorkflowPlane
+    name: default
+  type: External
+  adapter:
+    serviceRef:
+      name: github-actions-adapter
+      namespace: openchoreo-workflow-plane
+      port: 8080
+    apiVersion: v1alpha1
