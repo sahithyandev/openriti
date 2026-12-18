@@ -99,6 +99,31 @@ func setWorkflowFailedCondition(workflowRun *openchoreov1alpha1.WorkflowRun) {
 	})
 }
 
+func setWorkflowSubmissionFailedCondition(workflowRun *openchoreov1alpha1.WorkflowRun, err error) {
+	message := "Failed to submit workflow: " + err.Error()
+	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
+		Type:               string(ConditionWorkflowRunning),
+		Status:             metav1.ConditionFalse,
+		Reason:             string(ReasonWorkflowRunning),
+		Message:            message,
+		ObservedGeneration: workflowRun.Generation,
+	})
+	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
+		Type:               string(ConditionWorkflowFailed),
+		Status:             metav1.ConditionTrue,
+		Reason:             string(ReasonWorkflowFailed),
+		Message:            message,
+		ObservedGeneration: workflowRun.Generation,
+	})
+	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
+		Type:               string(ConditionWorkflowCompleted),
+		Status:             metav1.ConditionTrue,
+		Reason:             string(ReasonWorkflowFailed),
+		Message:            message,
+		ObservedGeneration: workflowRun.Generation,
+	})
+}
+
 func setWorkflowPlaneNotFoundCondition(workflowRun *openchoreov1alpha1.WorkflowRun) {
 	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
 		Type:               string(ConditionWorkflowCompleted),

@@ -6,6 +6,7 @@ package workflowrun
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -295,6 +296,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 	workflowRun.Status.Resources = resources
 	if err := r.createAdapterRun(ctx, engine, enginePlane, workflowRun, output.Resource); err != nil {
 		logger.Error(err, "failed to create workflow run through engine adapter", "engine", engine.Name)
+		var adapterErr *adapterHTTPError
+		if stderrors.As(err, &adapterErr) && adapterErr.statusCode == http.StatusNotFound {
+			setWorkflowSubmissionFailedCondition(workflowRun, err)
+			return ctrl.Result{}, nil
+		}
 		return ctrl.Result{Requeue: true}, nil
 	}
 	return ctrl.Result{Requeue: true}, nil
@@ -313,6 +319,15 @@ type adapterRunStatus struct {
 		StartedAt   *metav1.Time `json:"startedAt"`
 		CompletedAt *metav1.Time `json:"completedAt"`
 	} `json:"tasks"`
+}
+
+type adapterHTTPError struct {
+	statusCode int
+	body       string
+}
+
+func (e *adapterHTTPError) Error() string {
+	return fmt.Sprintf("engine adapter returned HTTP %d: %s", e.statusCode, e.body)
 }
 
 func (r *Reconciler) adapterRequest(ctx context.Context, engine *openchoreodevv1alpha1.ClusterWorkflowEngine, plane *openchoreodevv1alpha1.ClusterWorkflowPlane, methodPath string, body []byte) ([]byte, error) {
@@ -340,7 +355,7 @@ func (r *Reconciler) adapterRequest(ctx context.Context, engine *openchoreodevv1
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("engine adapter returned HTTP %d: %s", resp.StatusCode, string(data))
+		return nil, &adapterHTTPError{statusCode: resp.StatusCode, body: string(data)}
 	}
 	return data, nil
 }
