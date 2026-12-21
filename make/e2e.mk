@@ -200,16 +200,20 @@ endef
 # ---------------------------------------------------------------------------
 define e2e_patch_gateway
 	@$(call log_info, Waiting for gateway-default deployment in $(1))
-	@for i in $$(seq 1 30); do \
-		$(E2E_KUBECTL) get deployment gateway-default -n $(1) >/dev/null 2>&1 && break; \
-		if [ $$i -eq 30 ]; then echo "gateway-default not found in $(1), skipping patch"; exit 0; fi; \
+	@found=false; \
+	for i in $$(seq 1 30); do \
+		if $(E2E_KUBECTL) get deployment gateway-default -n $(1) >/dev/null 2>&1; then found=true; break; fi; \
 		sleep 2; \
-	done
-	@$(call log_info, Patching gateway-default in $(1) with /tmp volume)
-	@container_name=$$($(E2E_KUBECTL) get deployment gateway-default -n $(1) -o jsonpath='{.spec.template.spec.containers[0].name}') && \
-	$(E2E_KUBECTL) patch deployment gateway-default -n $(1) \
-		--type='strategic' \
-		-p="{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"tmp\",\"emptyDir\":{}}],\"containers\":[{\"name\":\"$$container_name\",\"volumeMounts\":[{\"name\":\"tmp\",\"mountPath\":\"/tmp\"}]}]}}}}"
+	done; \
+	if [ "$$found" = false ]; then \
+		echo "gateway-default not found in $(1), skipping patch"; \
+	else \
+		$(call log_info, Patching gateway-default in $(1) with /tmp volume); \
+		container_name=$$($(E2E_KUBECTL) get deployment gateway-default -n $(1) -o jsonpath='{.spec.template.spec.containers[0].name}') && \
+		$(E2E_KUBECTL) patch deployment gateway-default -n $(1) \
+			--type='strategic' \
+			-p="{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"tmp\",\"emptyDir\":{}}],\"containers\":[{\"name\":\"$$container_name\",\"volumeMounts\":[{\"name\":\"tmp\",\"mountPath\":\"/tmp\"}]}]}}}}"; \
+	fi
 endef
 
 # ---------------------------------------------------------------------------
@@ -253,16 +257,20 @@ endef
 # ---------------------------------------------------------------------------
 define e2e_mc_patch_gateway
 	@$(call log_info, Waiting for gateway-default deployment in $(2))
-	@for i in $$(seq 1 30); do \
-		kubectl --context $(1) get deployment gateway-default -n $(2) >/dev/null 2>&1 && break; \
-		if [ $$i -eq 30 ]; then echo "gateway-default not found in $(2), skipping patch"; exit 0; fi; \
+	@found=false; \
+	for i in $$(seq 1 30); do \
+		if kubectl --context $(1) get deployment gateway-default -n $(2) >/dev/null 2>&1; then found=true; break; fi; \
 		sleep 2; \
-	done
-	@$(call log_info, Patching gateway-default in $(2) with /tmp volume)
-	@container_name=$$(kubectl --context $(1) get deployment gateway-default -n $(2) -o jsonpath='{.spec.template.spec.containers[0].name}') && \
-	kubectl --context $(1) patch deployment gateway-default -n $(2) \
-		--type='strategic' \
-		-p="{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"tmp\",\"emptyDir\":{}}],\"containers\":[{\"name\":\"$$container_name\",\"volumeMounts\":[{\"name\":\"tmp\",\"mountPath\":\"/tmp\"}]}]}}}}"
+	done; \
+	if [ "$$found" = false ]; then \
+		echo "gateway-default not found in $(2), skipping patch"; \
+	else \
+		$(call log_info, Patching gateway-default in $(2) with /tmp volume); \
+		container_name=$$(kubectl --context $(1) get deployment gateway-default -n $(2) -o jsonpath='{.spec.template.spec.containers[0].name}') && \
+		kubectl --context $(1) patch deployment gateway-default -n $(2) \
+			--type='strategic' \
+			-p="{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"tmp\",\"emptyDir\":{}}],\"containers\":[{\"name\":\"$$container_name\",\"volumeMounts\":[{\"name\":\"tmp\",\"mountPath\":\"/tmp\"}]}]}}}}"; \
+	fi
 endef
 
 # ---------------------------------------------------------------------------
@@ -600,6 +608,9 @@ _e2e.install-dex:
 _e2e.install-cp:
 	@$(call log_info, Installing Control Plane)
 	@if [ "$(E2E_WITH_UI)" = "true" ] || [ "$(E2E_WITH_EXT_IDP)" = "true" ]; then $(MAKE) _e2e.prepare-backstage-secret; fi
+	@# Helm installs CRDs only on the first install, not on upgrades. Reconcile
+	@# them here so a retry after a partial install can run its hooks.
+	$(E2E_KUBECTL) apply --server-side -f $(PROJECT_DIR)/install/helm/openriti-control-plane/crds
 	$(call e2e_pull_secret,$(E2E_KUBECTL),$(E2E_CP_NS))
 	$(E2E_HELM) upgrade --install openriti-control-plane $(E2E_CP_CHART) \
 		$(E2E_HELM_DEP_UPDATE) \
@@ -1041,6 +1052,9 @@ _e2e.mc.install-thunder:
 
 .PHONY: _e2e.mc.install-cp
 _e2e.mc.install-cp:
+	@# Helm installs CRDs only on the first install, not on upgrades. Reconcile
+	@# them here so a retry after a partial install can run its hooks.
+	$(E2E_MC_CP_KUBECTL) apply --server-side -f $(PROJECT_DIR)/install/helm/openriti-control-plane/crds
 	$(call e2e_pull_secret,$(E2E_MC_CP_KUBECTL),$(E2E_CP_NS))
 	@$(call log_info, Installing Control Plane)
 	$(E2E_MC_CP_HELM) upgrade --install openriti-control-plane $(E2E_CP_CHART) \
