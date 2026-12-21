@@ -14,7 +14,17 @@ spec:
     singular: workflowrun
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="WorkflowCompleted")].reason
+      name: Status
+      type: string
+    - jsonPath: .status.engineName
+      name: Engine
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: |-
@@ -157,6 +167,10 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              engineName:
+                description: EngineName is the workflow engine selected to execute
+                  this run.
+                type: string
               resources:
                 description: |-
                   Resources contains references to additional resources applied to the cluster.
