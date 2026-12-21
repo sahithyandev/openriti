@@ -1,4 +1,4 @@
-// Copyright 2026 The OpenChoreo Authors
+// Copyright 2026 The OpenRiti Authors
 // SPDX-License-Identifier: Apache-2.0
 
 package export
@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/openchoreo/openchoreo/internal/occ/cmd/config"
-	"github.com/openchoreo/openchoreo/internal/occ/resources/client"
-	"github.com/openchoreo/openchoreo/internal/occ/resources/client/mocks"
-	"github.com/openchoreo/openchoreo/internal/occ/testutil"
-	"github.com/openchoreo/openchoreo/internal/openchoreo-api/api/gen"
+	"github.com/openriti-platform/openriti/internal/occ/cmd/config"
+	"github.com/openriti-platform/openriti/internal/occ/resources/client"
+	"github.com/openriti-platform/openriti/internal/occ/resources/client/mocks"
+	"github.com/openriti-platform/openriti/internal/occ/testutil"
+	"github.com/openriti-platform/openriti/internal/openriti-api/api/gen"
 )
 
 // collectionFixture defines the expected API collection inventory.
@@ -149,9 +149,9 @@ func (f *fetchFixture) roundTrip(req *http.Request) (*http.Response, error) {
 	switch req.URL.Host + req.URL.Path {
 	case f.host + "/.well-known/oauth-protected-resource":
 		return testutil.JSONResp(http.StatusOK, map[string]any{
-			"authorization_servers":       []string{"https://mock-issuer"},
-			"openchoreo_clients":          []any{map[string]any{"name": "cli", "client_id": "cli-id", "scopes": []string{"openid"}}},
-			"openchoreo_security_enabled": f.securityEnabled,
+			"authorization_servers":     []string{"https://mock-issuer"},
+			"openriti_clients":          []any{map[string]any{"name": "cli", "client_id": "cli-id", "scopes": []string{"openid"}}},
+			"openriti_security_enabled": f.securityEnabled,
 		}), nil
 	case "mock-issuer/.well-known/openid-configuration":
 		return testutil.JSONResp(http.StatusOK, map[string]string{
@@ -247,7 +247,7 @@ func fixtureObject(collection collectionFixture, path string, page int) map[stri
 		metadata["namespace"] = strings.Split(path, "/")[4]
 	}
 	object := map[string]any{
-		"apiVersion": "openchoreo.dev/v1alpha1", "kind": collection.kind, "metadata": metadata,
+		"apiVersion": "openriti.dev/v1alpha1", "kind": collection.kind, "metadata": metadata,
 	}
 	// Add ownership fields to application fixtures.
 	switch collection.kind {
@@ -783,7 +783,7 @@ func TestFetch_MissingOrDeletingReferencedRelease(t *testing.T) {
 	}
 }
 
-func TestReleaseCutoff_CalendarMonthsAndUTC(t *testing.T) {
+func TestGetReleaseCutoff_CalendarMonthsAndUTC(t *testing.T) {
 	for _, tc := range []struct{ now, want string }{
 		{"2026-11-19T10:20:30Z", "2026-08-19T10:20:30Z"},
 		{"2026-05-31T10:20:30Z", "2026-02-28T10:20:30Z"},
@@ -793,7 +793,7 @@ func TestReleaseCutoff_CalendarMonthsAndUTC(t *testing.T) {
 		t.Run(tc.now, func(t *testing.T) {
 			now, err := time.Parse(time.RFC3339, tc.now)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, releaseCutoff(now).Format(time.RFC3339))
+			assert.Equal(t, tc.want, getReleaseCutoff(now).Format(time.RFC3339))
 		})
 	}
 }

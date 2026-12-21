@@ -1,4 +1,4 @@
-// Copyright 2026 The OpenChoreo Authors
+// Copyright 2026 The OpenRiti Authors
 // SPDX-License-Identifier: Apache-2.0
 
 package export
@@ -13,10 +13,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/openchoreo/openchoreo/internal/occ/auth"
-	"github.com/openchoreo/openchoreo/internal/occ/cmd/config"
-	"github.com/openchoreo/openchoreo/internal/occ/resources/client"
-	"github.com/openchoreo/openchoreo/internal/openchoreo-api/api/gen"
+	"github.com/openriti-platform/openriti/internal/occ/auth"
+	"github.com/openriti-platform/openriti/internal/occ/cmd/config"
+	"github.com/openriti-platform/openriti/internal/occ/resources/client"
+	"github.com/openriti-platform/openriti/internal/openriti-api/api/gen"
 )
 
 var errExportPermissionDenied = errors.New("your role does not have enough permission to perform export")
@@ -26,7 +26,7 @@ func Run(ctx context.Context, c client.Interface, params Params) (*ExportResult,
 	if err := params.validate(); err != nil {
 		return nil, err
 	}
-	directory, err := canonicalOutputDir(params.OutputDir)
+	directory, err := getCanonicalOutputDir(params.OutputDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve output directory: %w", err)
 	}
@@ -45,8 +45,19 @@ func Run(ctx context.Context, c client.Interface, params Params) (*ExportResult,
 	if err != nil {
 		return nil, err
 	}
+	preservedPaths := fetched.PreservedPaths
+	if params.MultiRepo {
+		files, err = getMultiRepoFiles(files)
+		if err != nil {
+			return nil, err
+		}
+		preservedPaths, err = getMultiRepoPaths(preservedPaths)
+		if err != nil {
+			return nil, err
+		}
+	}
 	options := writeOptions{
-		preservedPaths: fetched.PreservedPaths,
+		preservedPaths: preservedPaths,
 	}
 	counts, err := writeFiles(ctx, directory, files, options)
 	if err != nil {
@@ -56,6 +67,42 @@ func Run(ctx context.Context, c client.Interface, params Params) (*ExportResult,
 		OutputDir: directory, Files: files, Counts: counts, ReleaseCutoff: fetched.ReleaseCutoff,
 		Warnings: fetched.Warnings,
 	}, nil
+}
+
+func needsLayoutSwitchConfirmation(ctx context.Context, outputDir string, multiRepo bool) (bool, error) {
+	directory, err := getCanonicalOutputDir(outputDir)
+	if err != nil {
+		return false, fmt.Errorf("resolve output directory: %w", err)
+	}
+	info, err := os.Stat(directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect output directory: %w", err)
+	}
+	if !info.IsDir() {
+		return false, fmt.Errorf("output path %q is not a directory", directory)
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return false, fmt.Errorf("open output directory: %w", err)
+	}
+	defer root.Close()
+	managed, err := findManagedFiles(ctx, root, nil)
+	if err != nil {
+		return false, err
+	}
+	for name := range managed {
+		if strings.HasPrefix(name, "platform/") || strings.HasPrefix(name, "applications/") {
+			if !multiRepo {
+				return true, nil
+			}
+		} else if multiRepo {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // checkExportPermissions requires unrestricted access to every supported kind
@@ -162,8 +209,8 @@ func hasUnrestrictedAccess(capabilities map[string]gen.ActionCapability, action 
 	return allowed
 }
 
-// canonicalOutputDir resolves an absolute output path through existing symlinks.
-func canonicalOutputDir(directory string) (string, error) {
+// getCanonicalOutputDir resolves an absolute output path through existing symlinks.
+func getCanonicalOutputDir(directory string) (string, error) {
 	absolute, err := filepath.Abs(directory)
 	if err != nil {
 		return "", err

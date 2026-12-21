@@ -1,4 +1,4 @@
-// Copyright 2025 The OpenChoreo Authors
+// Copyright 2025 The OpenRiti Authors
 // SPDX-License-Identifier: Apache-2.0
 
 package workflowrun
@@ -25,13 +25,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	openchoreodevv1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
-	gatewayClient "github.com/openchoreo/openchoreo/internal/clients/gateway"
-	kubernetesClient "github.com/openchoreo/openchoreo/internal/clients/kubernetes"
-	"github.com/openchoreo/openchoreo/internal/cmdutil"
-	"github.com/openchoreo/openchoreo/internal/controller"
-	workflowpipeline "github.com/openchoreo/openchoreo/internal/pipeline/workflow"
-	"github.com/openchoreo/openchoreo/internal/template"
+	openritidevv1alpha1 "github.com/openriti-platform/openriti/api/v1alpha1"
+	gatewayClient "github.com/openriti-platform/openriti/internal/clients/gateway"
+	kubernetesClient "github.com/openriti-platform/openriti/internal/clients/kubernetes"
+	"github.com/openriti-platform/openriti/internal/cmdutil"
+	"github.com/openriti-platform/openriti/internal/controller"
+	argoproj "github.com/openriti-platform/openriti/internal/dataplane/kubernetes/types/argoproj.io/workflow/v1alpha1"
+	workflowpipeline "github.com/openriti-platform/openriti/internal/pipeline/workflow"
+	"github.com/openriti-platform/openriti/internal/template"
 )
 
 // Reconciler reconciles a WorkflowRun object
@@ -57,18 +58,17 @@ type Reconciler struct {
 	RenderTimeout time.Duration
 }
 
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=workflowruns,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=workflowruns/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=workflowruns/finalizers,verbs=update
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=workflows,verbs=get;list;watch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=clusterworkflows,verbs=get;list;watch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=components,verbs=get;list;watch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=componenttypes,verbs=get;list;watch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=clustercomponenttypes,verbs=get;list;watch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=workloads,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=secretreferences,verbs=get;list;watch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=clusterworkflowengines,verbs=get;list;watch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=clusterworkflowplanes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=openriti.dev,resources=workflowruns,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=openriti.dev,resources=workflowruns/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=openriti.dev,resources=workflowruns/finalizers,verbs=update
+// +kubebuilder:rbac:groups=openriti.dev,resources=workflows,verbs=get;list;watch
+// +kubebuilder:rbac:groups=openriti.dev,resources=clusterworkflows,verbs=get;list;watch
+// +kubebuilder:rbac:groups=openriti.dev,resources=components,verbs=get;list;watch
+// +kubebuilder:rbac:groups=openriti.dev,resources=componenttypes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=openriti.dev,resources=clustercomponenttypes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=openriti.dev,resources=workloads,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=openriti.dev,resources=secretreferences,verbs=get;list;watch
+// +kubebuilder:rbac:groups=argoproj.io,resources=workflows,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -77,7 +77,7 @@ type Reconciler struct {
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ctrl.Result, rErr error) {
 	logger := log.FromContext(ctx).WithValues("workflowrun", req.NamespacedName)
 
-	workflowRun := &openchoreodevv1alpha1.WorkflowRun{}
+	workflowRun := &openritidevv1alpha1.WorkflowRun{}
 	if err := r.Get(ctx, req.NamespacedName, workflowRun); err != nil {
 		if errors.IsNotFound(err) {
 			return ctrl.Result{}, nil
@@ -163,17 +163,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 		engineName = workflowSpec.EngineRef.Name
 	}
 	workflowRun.Status.EngineName = engineName
-	engine := &openchoreodevv1alpha1.ClusterWorkflowEngine{}
+	engine := &openritidevv1alpha1.ClusterWorkflowEngine{}
 	if err := r.Get(ctx, types.NamespacedName{Name: engineName}, engine); err != nil {
 		setWorkflowEngineResolutionFailedCondition(workflowRun, fmt.Errorf("%q: %w", engineName, err))
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
-	enginePlane := &openchoreodevv1alpha1.ClusterWorkflowPlane{}
+	enginePlane := &openritidevv1alpha1.ClusterWorkflowPlane{}
 	if err := r.Get(ctx, types.NamespacedName{Name: engine.Spec.WorkflowPlaneRef.Name}, enginePlane); err != nil {
 		setWorkflowPlaneResolutionFailedCondition(workflowRun, fmt.Errorf("failed to resolve workflow engine plane: %w", err))
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
-	workflow := &openchoreodevv1alpha1.Workflow{
+	workflow := &openritidevv1alpha1.Workflow{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      workflowResult.GetName(),
 			Namespace: workflowResult.GetNamespace(),
@@ -428,14 +428,14 @@ func syncAdapterRunStatus(run *openchoreodevv1alpha1.WorkflowRun, status *adapte
 // renderFailureResult records a render failure - from either entry point, externalRef
 // name evaluation or the pipeline itself - on the object, so an operator can see why
 // nothing was submitted, and requeues the way this reconciler always has.
-func renderFailureResult(workflowRun *openchoreodevv1alpha1.WorkflowRun, err error) ctrl.Result {
+func renderFailureResult(workflowRun *openritidevv1alpha1.WorkflowRun, err error) ctrl.Result {
 	setWorkflowRenderingFailedCondition(workflowRun, err)
 	return ctrl.Result{Requeue: true}
 }
 
 func (r *Reconciler) ensureRunResource(
 	ctx context.Context,
-	workflowRun *openchoreodevv1alpha1.WorkflowRun,
+	workflowRun *openritidevv1alpha1.WorkflowRun,
 	output *workflowpipeline.RenderOutput,
 	runResNamespace string,
 	wpClient client.Client,
@@ -477,8 +477,8 @@ func (r *Reconciler) ensureRunResource(
 }
 
 func (r *Reconciler) syncWorkflowRunStatus(
-	workflowRun *openchoreodevv1alpha1.WorkflowRun,
-	runResource client.Object,
+	workflowRun *openritidevv1alpha1.WorkflowRun,
+	runResource *argoproj.Workflow,
 ) ctrl.Result {
 	rawRunResource, err := runtime.DefaultUnstructuredConverter.ToUnstructured(runResource)
 	if err != nil {
@@ -506,7 +506,7 @@ func (r *Reconciler) syncWorkflowRunStatus(
 
 func (r *Reconciler) applyRenderedRunResource(
 	ctx context.Context,
-	workflowRun *openchoreodevv1alpha1.WorkflowRun,
+	workflowRun *openritidevv1alpha1.WorkflowRun,
 	resource map[string]any,
 	wpClient client.Client,
 ) error {
@@ -529,9 +529,9 @@ func (r *Reconciler) applyRenderedRunResource(
 		if labels == nil {
 			labels = make(map[string]string)
 		}
-		labels["openchoreo.dev/workflowrun"] = workflowRun.Name
-		labels["openchoreo.dev/workflowrun-namespace"] = workflowRun.Namespace
-		labels["openchoreo.dev/managed-by"] = "workflowrun-controller"
+		labels["openriti.dev/workflowrun"] = workflowRun.Name
+		labels["openriti.dev/workflowrun-namespace"] = workflowRun.Namespace
+		labels["openriti.dev/managed-by"] = "workflowrun-controller"
 		unstructuredResource.SetLabels(labels)
 	}
 
@@ -559,7 +559,7 @@ func (r *Reconciler) applyRenderedRunResource(
 	}
 
 	// Update status with run resource reference
-	workflowRun.Status.RunReference = &openchoreodevv1alpha1.ResourceReference{
+	workflowRun.Status.RunReference = &openritidevv1alpha1.ResourceReference{
 		APIVersion: unstructuredResource.GetAPIVersion(),
 		Kind:       unstructuredResource.GetKind(),
 		Name:       name,
@@ -572,17 +572,17 @@ func (r *Reconciler) applyRenderedRunResource(
 // applyRenderedResources applies additional rendered resources (e.g., secrets, configmaps) to the workflow plane.
 func (r *Reconciler) applyRenderedResources(
 	ctx context.Context,
-	workflowRun *openchoreodevv1alpha1.WorkflowRun,
+	workflowRun *openritidevv1alpha1.WorkflowRun,
 	resources []workflowpipeline.RenderedResource,
 	wpClient client.Client,
-) (*[]openchoreodevv1alpha1.ResourceReference, error) {
+) (*[]openritidevv1alpha1.ResourceReference, error) {
 	logger := log.FromContext(ctx)
 
 	if len(resources) == 0 {
 		return nil, nil
 	}
 
-	appliedResources := make([]openchoreodevv1alpha1.ResourceReference, 0, len(resources))
+	appliedResources := make([]openritidevv1alpha1.ResourceReference, 0, len(resources))
 
 	for _, res := range resources {
 		unstructuredResource := &unstructured.Unstructured{Object: res.Resource}
@@ -592,9 +592,9 @@ func (r *Reconciler) applyRenderedResources(
 		if labels == nil {
 			labels = make(map[string]string)
 		}
-		labels["openchoreo.dev/workflowrun"] = workflowRun.Name
-		labels["openchoreo.dev/workflowrun-namespace"] = workflowRun.Namespace
-		labels["openchoreo.dev/managed-by"] = "workflowrun-controller"
+		labels["openriti.dev/workflowrun"] = workflowRun.Name
+		labels["openriti.dev/workflowrun-namespace"] = workflowRun.Namespace
+		labels["openriti.dev/managed-by"] = "workflowrun-controller"
 		unstructuredResource.SetLabels(labels)
 
 		existingResource := &unstructured.Unstructured{}
@@ -628,7 +628,7 @@ func (r *Reconciler) applyRenderedResources(
 
 		// Track the applied resource for status update
 		gvk := unstructuredResource.GroupVersionKind()
-		appliedResources = append(appliedResources, openchoreodevv1alpha1.ResourceReference{
+		appliedResources = append(appliedResources, openritidevv1alpha1.ResourceReference{
 			APIVersion: gvk.GroupVersion().String(),
 			Kind:       gvk.Kind,
 			Name:       name,
@@ -657,7 +657,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&openchoreodevv1alpha1.WorkflowRun{}).
+		For(&openritidevv1alpha1.WorkflowRun{}).
 		Named("workflowrun").
 		Complete(r)
 }
@@ -790,14 +790,14 @@ func extractRunResourceNamespace(resource map[string]any) (string, error) {
 
 // taskWithOrder holds a task with its execution order for sorting.
 type taskWithOrder struct {
-	task  openchoreodevv1alpha1.WorkflowTask
+	task  openritidevv1alpha1.WorkflowTask
 	order int
 }
 
 // extractWorkflowTasksFromNodes extracts workflow tasks from the raw node status
 // map. It filters nodes by type "Pod" and orders them by the step index in their
 // name (e.g., "workflow-name[0].step-name").
-func extractWorkflowTasksFromNodes(rawNodes any) []openchoreodevv1alpha1.WorkflowTask {
+func extractWorkflowTasksFromNodes(rawNodes any) []openritidevv1alpha1.WorkflowTask {
 	if rawNodes == nil {
 		return nil
 	}
@@ -834,7 +834,7 @@ func extractWorkflowTasksFromNodes(rawNodes any) []openchoreodevv1alpha1.Workflo
 			taskName = extractTaskNameFromArgoNodeName(nodeName)
 		}
 
-		task := openchoreodevv1alpha1.WorkflowTask{
+		task := openritidevv1alpha1.WorkflowTask{
 			Name:    taskName,
 			Phase:   phase,
 			Message: message,
@@ -863,7 +863,7 @@ func extractWorkflowTasksFromNodes(rawNodes any) []openchoreodevv1alpha1.Workflo
 	}
 
 	// Extract sorted tasks
-	tasks := make([]openchoreodevv1alpha1.WorkflowTask, len(tasksWithOrder))
+	tasks := make([]openritidevv1alpha1.WorkflowTask, len(tasksWithOrder))
 	for i, t := range tasksWithOrder {
 		tasks[i] = t.task
 	}
@@ -929,7 +929,7 @@ func extractTaskNameFromArgoNodeName(nodeName string) string {
 // Returns (shouldReturn, result, error) where shouldReturn indicates if the caller should return immediately.
 func (r *Reconciler) checkTTLExpiration(
 	ctx context.Context,
-	wfRun *openchoreodevv1alpha1.WorkflowRun,
+	wfRun *openritidevv1alpha1.WorkflowRun,
 ) (bool, ctrl.Result, error) {
 	if wfRun.Status.CompletedAt == nil || wfRun.Spec.TTLAfterCompletion == "" {
 		return false, ctrl.Result{}, nil
@@ -967,7 +967,7 @@ func (r *Reconciler) checkTTLExpiration(
 }
 
 // setStartedAtIfNeeded sets StartedAt when the controller starts processing the workflow run, if it hasn't been set already.
-func setStartedAtIfNeeded(cwRun *openchoreodevv1alpha1.WorkflowRun) {
+func setStartedAtIfNeeded(cwRun *openritidevv1alpha1.WorkflowRun) {
 	if cwRun.Status.StartedAt != nil {
 		return
 	}
@@ -976,7 +976,7 @@ func setStartedAtIfNeeded(cwRun *openchoreodevv1alpha1.WorkflowRun) {
 }
 
 // setCompletedAtIfNeeded sets the CompletedAt timestamp when the workflow completes.
-func setCompletedAtIfNeeded(wfRun *openchoreodevv1alpha1.WorkflowRun) {
+func setCompletedAtIfNeeded(wfRun *openritidevv1alpha1.WorkflowRun) {
 	if wfRun.Status.CompletedAt != nil {
 		return
 	}

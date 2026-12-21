@@ -1,4 +1,4 @@
-// Copyright 2026 The OpenChoreo Authors
+// Copyright 2026 The OpenRiti Authors
 // SPDX-License-Identifier: Apache-2.0
 
 package export
@@ -18,8 +18,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/openchoreo/openchoreo/internal/occ/resources/client"
-	"github.com/openchoreo/openchoreo/internal/occ/testutil"
+	"github.com/openriti-platform/openriti/internal/occ/resources/client"
+	"github.com/openriti-platform/openriti/internal/occ/testutil"
 )
 
 func TestExportCommand_ExportsWithBothFlagsAndCurrentDirectory(t *testing.T) {
@@ -36,9 +36,9 @@ func TestExportCommand_ExportsWithBothFlagsAndCurrentDirectory(t *testing.T) {
 				switch req.URL.Path {
 				case "/.well-known/oauth-protected-resource":
 					return testutil.JSONResp(http.StatusOK, map[string]any{
-						"authorization_servers":       []string{"https://issuer.example.test"},
-						"openchoreo_security_enabled": true,
-						"openchoreo_clients":          []any{map[string]any{"name": "cli", "client_id": "test-cli"}},
+						"authorization_servers":     []string{"https://issuer.example.test"},
+						"openriti_security_enabled": true,
+						"openriti_clients":          []any{map[string]any{"name": "cli", "client_id": "test-cli"}},
 					}), nil
 				case "/.well-known/openid-configuration":
 					return testutil.JSONResp(http.StatusOK, map[string]string{
@@ -188,6 +188,66 @@ func TestExportCommand_RequiresOutputBeforeClientCreation(t *testing.T) {
 		cmd.SetArgs(args)
 		require.ErrorContains(t, cmd.Execute(), "output directory is required")
 	}
+}
+
+func TestExportCommand_RejectsConflictingLayouts(t *testing.T) {
+	cmd := NewExportCmd(func() (client.Interface, error) {
+		t.Fatal("must not create a client when both layouts are selected")
+		return nil, nil
+	})
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"-o", t.TempDir(), "--multi-repo", "--mono-repo"})
+	require.ErrorContains(t, cmd.Execute(), "cannot be used together")
+}
+
+func TestConfirmLayoutSwitch(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		multiRepo  bool
+		answer     string
+		wantPrompt string
+		confirmed  bool
+	}{
+		{
+			name: "accept mono to multi", multiRepo: true, answer: "y\n",
+			wantPrompt: "Replace the existing mono-repo export with multi-repo layout? [y/N] \n", confirmed: true,
+		},
+		{
+			name: "decline multi to mono", answer: "n\n",
+			wantPrompt: "Replace the existing multi-repo export with mono-repo layout? [y/N] \n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			confirmed, err := confirmLayoutSwitch(strings.NewReader(tc.answer), &output, tc.multiRepo)
+			require.NoError(t, err)
+			assert.Equal(t, tc.confirmed, confirmed)
+			assert.Equal(t, tc.wantPrompt, output.String())
+		})
+	}
+}
+
+func TestExportCommand_RequiresInteractiveConfirmationForLayoutSwitch(t *testing.T) {
+	fixture := newFetchFixture(t, false)
+	directory := t.TempDir()
+	_, err := Run(context.Background(), fixture.client, Params{OutputDir: directory})
+	require.NoError(t, err)
+
+	clientCreated := false
+	cmd := NewExportCmd(func() (client.Interface, error) {
+		clientCreated = true
+		return fixture.client, nil
+	})
+	cmd.SetIn(strings.NewReader("y\n"))
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetContext(context.Background())
+	require.NoError(t, cmd.Flags().Set("output", directory))
+	require.NoError(t, cmd.Flags().Set("multi-repo", "true"))
+	require.ErrorContains(t, cmd.RunE(cmd, nil), "without an interactive terminal")
+	assert.False(t, clientCreated)
+	assert.FileExists(t, filepath.Join(directory, "namespaces", "acme", "namespace.yaml"))
+	assert.NoDirExists(t, filepath.Join(directory, "platform"))
 }
 
 func TestExportCommand_AllReleasesFlag(t *testing.T) {
