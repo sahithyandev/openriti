@@ -1,6 +1,6 @@
 apiVersion: v2
 name: openriti-argo-module
-description: Helm chart for the OpenChoreo Argo workflow engine module
+description: Helm chart for the OpenRiti Argo workflow engine module
 
 # A chart can be either an 'application' or a 'library' chart.
 #

@@ -17,9 +17,9 @@ GO_BUILD_BINARIES := \
 	openriti-api:$(PROJECT_DIR)/cmd/openriti-api/main.go \
 	observer:$(PROJECT_DIR)/cmd/observer/main.go \
 	event-forwarder:$(PROJECT_DIR)/cmd/event-forwarder/main.go \
-	argo-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-argo-module/adapter \
-	tekton-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-tekton-module/adapter \
-	github-actions-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-github-actions-module/adapter \
+	argo-module-adapter:$(PROJECT_DIR)/install/helm/openriti-argo-module/adapter \
+	tekton-module-adapter:$(PROJECT_DIR)/install/helm/openriti-tekton-module/adapter \
+	github-actions-module-adapter:$(PROJECT_DIR)/install/helm/openriti-github-actions-module/adapter \
 	cluster-gateway:$(PROJECT_DIR)/cmd/cluster-gateway \
 	cluster-agent:$(PROJECT_DIR)/cmd/cluster-agent \
 	remote-agent:$(PROJECT_DIR)/cmd/remote-agent \

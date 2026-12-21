@@ -1,4 +1,4 @@
-// Copyright 2026 The OpenChoreo Authors
+// Copyright 2026 The OpenRiti Authors
 // SPDX-License-Identifier: Apache-2.0
 
 package v1alpha1
@@ -13,7 +13,7 @@ type ClusterWorkflowEngineAdapter struct {
 	// +kubebuilder:validation:Required
 	ServiceRef ClusterWorkflowEngineAdapterServiceRef `json:"serviceRef"`
 
-	// APIVersion is the version of the OpenChoreo workflow engine adapter API.
+	// APIVersion is the version of the OpenRiti workflow engine adapter API.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	APIVersion string `json:"apiVersion"`

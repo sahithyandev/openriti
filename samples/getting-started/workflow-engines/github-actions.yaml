@@ -1,4 +1,4 @@
-apiVersion: openchoreo.dev/v1alpha1
+apiVersion: openriti.dev/v1alpha1
 kind: ClusterWorkflowEngine
 metadata:
   name: github-actions
@@ -10,6 +10,6 @@ spec:
   adapter:
     serviceRef:
       name: github-actions-adapter
-      namespace: openchoreo-workflow-plane
+      namespace: openriti-workflow-plane
       port: 8080
     apiVersion: v1alpha1

@@ -31,9 +31,9 @@ DOCKER_BUILD_IMAGES := \
 	openriti-api:$(PROJECT_DIR)/cmd/openriti-api/Dockerfile:$(PROJECT_DIR) \
 	observer:$(PROJECT_DIR)/cmd/observer/Dockerfile:$(PROJECT_DIR) \
 	event-forwarder:$(PROJECT_DIR)/cmd/event-forwarder/Dockerfile:$(PROJECT_DIR) \
-	argo-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-argo-module/adapter/Dockerfile:$(PROJECT_DIR) \
-	tekton-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-tekton-module/adapter/Dockerfile:$(PROJECT_DIR) \
-	github-actions-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-github-actions-module/adapter/Dockerfile:$(PROJECT_DIR) \
+	argo-module-adapter:$(PROJECT_DIR)/install/helm/openriti-argo-module/adapter/Dockerfile:$(PROJECT_DIR) \
+	tekton-module-adapter:$(PROJECT_DIR)/install/helm/openriti-tekton-module/adapter/Dockerfile:$(PROJECT_DIR) \
+	github-actions-module-adapter:$(PROJECT_DIR)/install/helm/openriti-github-actions-module/adapter/Dockerfile:$(PROJECT_DIR) \
 	sre-agent:$(PROJECT_DIR)/agents/sre-agent/Dockerfile:$(PROJECT_DIR)/agents \
 	finops-agent:$(PROJECT_DIR)/agents/finops-agent/Dockerfile:$(PROJECT_DIR)/agents \
 	portal-assistant:$(PROJECT_DIR)/agents/portal-assistant/Dockerfile:$(PROJECT_DIR)/agents \

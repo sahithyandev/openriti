@@ -8,7 +8,7 @@ replicaCount: 1
 # This sets the container image more information can be found here: https://kubernetes.io/docs/concepts/containers/images/
 image:
   # Argo workflow engine adapter image.
-  repository: ghcr.io/openchoreo/argo-module-adapter
+  repository: ghcr.io/openriti/argo-module-adapter
   # This sets the pull policy for images.
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.

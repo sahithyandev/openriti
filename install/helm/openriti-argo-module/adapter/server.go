@@ -1,4 +1,4 @@
-// Copyright 2026 The OpenChoreo Authors
+// Copyright 2026 The OpenRiti Authors
 // SPDX-License-Identifier: Apache-2.0
 
 // Package main provides the HTTP surface for the Argo workflow engine module.
@@ -173,7 +173,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, target any) bool {
 }
 
 func writeBackendError(w http.ResponseWriter, err error) {
-	var status int
+	status := http.StatusInternalServerError
 	title := "internalServerError"
 	switch {
 	case errors.Is(err, ErrInvalid):

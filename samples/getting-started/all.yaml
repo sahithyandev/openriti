@@ -404,6 +404,8 @@ spec:
     - kind: ClusterWorkflow
       name: dockerfile-builder
     - kind: ClusterWorkflow
+      name: dockerfile-builder-tekton
+    - kind: ClusterWorkflow
       name: ballerina-buildpack-builder
 
   allowedTraits:
@@ -2955,15 +2957,15 @@ spec:
                 property: value
 
 ---
-apiVersion: openchoreo.dev/v1alpha1
+apiVersion: openriti.dev/v1alpha1
 kind: ClusterWorkflow
 metadata:
   name: dockerfile-builder-tekton
   labels:
-    openchoreo.dev/workflow-type: "component"
+    openriti.dev/workflow-type: "component"
   annotations:
-    openchoreo.dev/description: "Build with a provided Dockerfile/Containerfile/Podmanfile"
-    openchoreo.dev/tekton-task-prerequisites: "Install the openchoreo-checkout-source, openchoreo-containerfile-build, openchoreo-publish-image, and openchoreo-generate-workload Tasks in the WorkflowRun namespace."
+    openriti.dev/description: "Build with a provided Dockerfile/Containerfile/Podmanfile"
+    openriti.dev/tekton-task-prerequisites: "Install the openriti-checkout-source, openriti-containerfile-build, openriti-publish-image, and openriti-generate-workload Tasks in the WorkflowRun namespace."
 spec:
   engineRef:
     name: tekton
@@ -2986,12 +2988,12 @@ spec:
             url:
               type: string
               description: "Git repository URL"
-              x-openchoreo-component-parameter-repository-url: true
+              x-openriti-component-parameter-repository-url: true
             secretRef:
               type: string
               default: ""
               description: "Secret reference name for Git credentials"
-              x-openchoreo-component-parameter-repository-secret-ref: true
+              x-openriti-component-parameter-repository-secret-ref: true
             revision:
               type: object
               default: {}
@@ -3000,17 +3002,17 @@ spec:
                   type: string
                   default: main
                   description: "Git branch to checkout"
-                  x-openchoreo-component-parameter-repository-branch: true
+                  x-openriti-component-parameter-repository-branch: true
                 commit:
                   type: string
                   default: ""
                   description: "Git commit SHA or reference (optional, defaults to latest)"
-                  x-openchoreo-component-parameter-repository-commit: true
+                  x-openriti-component-parameter-repository-commit: true
             appPath:
               type: string
               default: "."
               description: "Path to the application directory within the repository"
-              x-openchoreo-component-parameter-repository-app-path: true
+              x-openriti-component-parameter-repository-app-path: true
         docker:
           type: object
           default: {}
@@ -3084,7 +3086,7 @@ spec:
         tasks:
           - name: checkout-source
             taskRef:
-              name: openchoreo-checkout-source
+              name: openriti-checkout-source
             params:
               - name: repository
                 value: $(params.repository)
@@ -3098,7 +3100,7 @@ spec:
           - name: build-image
             runAfter: [checkout-source]
             taskRef:
-              name: openchoreo-containerfile-build
+              name: openriti-containerfile-build
             params:
               - name: docker-context
                 value: $(params.docker-context)
@@ -3116,7 +3118,7 @@ spec:
           - name: publish-image
             runAfter: [build-image]
             taskRef:
-              name: openchoreo-publish-image
+              name: openriti-publish-image
             params:
               - name: image
                 value: $(params.image)
@@ -3128,14 +3130,14 @@ spec:
           - name: generate-workload-cr
             runAfter: [publish-image]
             taskRef:
-              name: openchoreo-generate-workload
+              name: openriti-generate-workload
             params:
               - name: image
                 value: $(tasks.publish-image.results.image)
               - name: run-name
                 value: ${metadata.workflowRunName}
               - name: release-line
-                value: "${'openchoreo.dev/release-line' in metadata.labels ? metadata.labels['openchoreo.dev/release-line'] : ''}"
+                value: "${'openriti.dev/release-line' in metadata.labels ? metadata.labels['openriti.dev/release-line'] : ''}"
               - name: source-repository
                 value: ${parameters.repository.url}
               - name: source-commit
@@ -3145,9 +3147,9 @@ spec:
               - name: source-authored-at
                 value: $(tasks.checkout-source.results.commit-authored-at)
               - name: project-name
-                value: ${metadata.labels['openchoreo.dev/project']}
+                value: ${metadata.labels['openriti.dev/project']}
               - name: component-name
-                value: ${metadata.labels['openchoreo.dev/component']}
+                value: ${metadata.labels['openriti.dev/component']}
               - name: namespace-name
                 value: ${metadata.namespaceName}
               - name: app-path
@@ -3168,11 +3170,11 @@ spec:
         - name: dockerfile-path
           value: ${parameters.docker.filePath}
         - name: image
-          value: "ttl.sh/openchoreo-builds/${metadata.namespaceName}-${metadata.labels['openchoreo.dev/project']}-${metadata.labels['openchoreo.dev/component']}:${'openchoreo.dev/release-line' in metadata.labels ? 'v1-' + metadata.labels['openchoreo.dev/release-line'] : 'v1'}"
+          value: "ttl.sh/openriti-builds/${metadata.namespaceName}-${metadata.labels['openriti.dev/project']}-${metadata.labels['openriti.dev/component']}:${'openriti.dev/release-line' in metadata.labels ? 'v1-' + metadata.labels['openriti.dev/release-line'] : 'v1'}"
         - name: build-env
-          value: ${string(parameters.buildEnv)}
+          value: "${parameters.buildEnv}${''}"
         - name: build-args
-          value: ${string(parameters.buildArgs)}
+          value: "${parameters.buildArgs}${''}"
         - name: git-secret
           value: ${metadata.workflowRunName}-git-secret
         - name: registry-push-secret
@@ -3187,7 +3189,7 @@ spec:
                   storage: 2Gi
   externalRefs:
     - id: git-secret-reference
-      apiVersion: openchoreo.dev/v1alpha1
+      apiVersion: openriti.dev/v1alpha1
       kind: SecretReference
       name: ${parameters.repository.secretRef}
   resources:

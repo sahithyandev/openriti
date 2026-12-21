@@ -1,9 +1,9 @@
-# Copyright 2026 The OpenChoreo Authors
+# Copyright 2026 The OpenRiti Authors
 # SPDX-License-Identifier: Apache-2.0
 
 openapi: 3.0.3
 info:
-  title: OpenChoreo Workflow Engine Adapter API
+  title: OpenRiti Workflow Engine Adapter API
   description: HTTP contract implemented by workflow engine modules.
   version: v1alpha1
 servers:

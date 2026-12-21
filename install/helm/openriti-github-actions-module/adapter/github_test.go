@@ -1,4 +1,4 @@
-// Copyright 2026 The OpenChoreo Authors
+// Copyright 2026 The OpenRiti Authors
 // SPDX-License-Identifier: Apache-2.0
 
 package main
@@ -58,12 +58,12 @@ func TestCreateIsIdempotentAndRejectsChangedContent(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{"path": ".github/workflows/build.yml", "state": "active"})
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/.github/workflows/build.yml"):
 			workflow := `name: Build
-run-name: OpenChoreo-${{ inputs.openchoreoWorkflowRunUid }}-${{ inputs.openchoreoContentHash }}
+run-name: OpenRiti-${{ inputs.openritiWorkflowRunUid }}-${{ inputs.openritiContentHash }}
 on:
   workflow_dispatch:
     inputs:
-      openchoreoWorkflowRunUid: {required: true, type: string}
-      openchoreoContentHash: {required: true, type: string}
+      openritiWorkflowRunUid: {required: true, type: string}
+      openritiContentHash: {required: true, type: string}
       imageTag: {required: true, type: string}
 jobs: {}`
 			json.NewEncoder(w).Encode(map[string]string{"encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(workflow))})
@@ -122,12 +122,12 @@ jobs: {}`
 
 func TestValidateRequiresReservedInputsAndRunName(t *testing.T) {
 	inputs, ok := workflowDispatchInputsFromString(`name: Build
-run-name: OpenChoreo-${{ inputs.openchoreoWorkflowRunUid }}-${{ inputs.openchoreoContentHash }}
+run-name: OpenRiti-${{ inputs.openritiWorkflowRunUid }}-${{ inputs.openritiContentHash }}
 on:
   workflow_dispatch:
     inputs:
-      openchoreoWorkflowRunUid: {type: string}
-      openchoreoContentHash: {type: string}`)
+      openritiWorkflowRunUid: {type: string}
+      openritiContentHash: {type: string}`)
 	if !ok {
 		t.Fatal("expected workflow_dispatch inputs")
 	}

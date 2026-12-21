@@ -1,11 +1,11 @@
-apiVersion: openchoreo.dev/v1alpha1
+apiVersion: openriti.dev/v1alpha1
 kind: ClusterWorkflow
 metadata:
   name: github-actions-adapter-smoke-test
   labels:
-    openchoreo.dev/workflow-type: "ci"
+    openriti.dev/workflow-type: "ci"
   annotations:
-    openchoreo.dev/description: "Exercise the GitHub Actions workflow engine adapter"
+    openriti.dev/description: "Exercise the GitHub Actions workflow engine adapter"
 spec:
   engineRef:
     name: github-actions

@@ -213,7 +213,7 @@ rules:
     - list
     - watch
 - apiGroups:
-    - openchoreo.dev
+    - openriti.dev
   resources:
     - releaselines
   verbs:

@@ -1,4 +1,4 @@
-// Copyright 2026 The OpenChoreo Authors
+// Copyright 2026 The OpenRiti Authors
 // SPDX-License-Identifier: Apache-2.0
 
 package main
@@ -35,9 +35,9 @@ import (
 )
 
 const (
-	uidInput             = "openchoreoWorkflowRunUid"
-	hashInput            = "openchoreoContentHash"
-	defaultRunNamePrefix = "OpenChoreo"
+	uidInput             = "openritiWorkflowRunUid"
+	hashInput            = "openritiContentHash"
+	defaultRunNamePrefix = "OpenRiti"
 )
 
 type GitHubConfig struct {
@@ -551,7 +551,7 @@ func (b *GitHubBackend) findRun(ctx context.Context, t runTemplate, uid, digest 
 			}
 			if title == wanted {
 				if found != nil {
-					return nil, fmt.Errorf("multiple GitHub runs use the same OpenChoreo idempotency key")
+					return nil, fmt.Errorf("multiple GitHub runs use the same OpenRiti idempotency key")
 				}
 				found = run
 			}

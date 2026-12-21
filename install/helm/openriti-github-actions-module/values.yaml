@@ -1,7 +1,7 @@
 replicaCount: 1
 
 image:
-  repository: ghcr.io/openchoreo/github-actions-module-adapter
+  repository: ghcr.io/openriti/github-actions-module-adapter
   pullPolicy: IfNotPresent
   tag: ""
 imagePullSecrets: []

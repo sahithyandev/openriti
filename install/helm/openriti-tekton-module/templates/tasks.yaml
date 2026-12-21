@@ -3,7 +3,7 @@
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
-  name: openchoreo-checkout-source
+  name: openriti-checkout-source
   namespace: {{ . | quote }}
 spec:
   params:
@@ -26,7 +26,17 @@ spec:
       image: alpine/git:2.45.2
       script: |
         set -eu
-        git clone --no-checkout "$(params.repository)" "$(workspaces.source.path)"
+        attempt=1
+        until git clone --no-checkout "$(params.repository)" "$(workspaces.source.path)"; do
+          if [ "$attempt" -ge 5 ]; then
+            echo "Git clone failed after $attempt attempts" >&2
+            exit 1
+          fi
+          rm -rf "$(workspaces.source.path)"
+          echo "Git clone attempt $attempt failed; retrying in 5 seconds" >&2
+          attempt=$((attempt + 1))
+          sleep 5
+        done
         cd "$(workspaces.source.path)"
         git checkout "$(params.revision)"
         git rev-parse HEAD | tee "$(results.commit-sha.path)"
@@ -36,7 +46,7 @@ spec:
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
-  name: openchoreo-containerfile-build
+  name: openriti-containerfile-build
   namespace: {{ . | quote }}
 spec:
   params:
@@ -84,7 +94,7 @@ spec:
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
-  name: openchoreo-publish-image
+  name: openriti-publish-image
   namespace: {{ . | quote }}
 spec:
   params:
@@ -109,7 +119,7 @@ spec:
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
-  name: openchoreo-generate-workload
+  name: openriti-generate-workload
   namespace: {{ . | quote }}
 spec:
   params:
