@@ -42,6 +42,18 @@ rules:
   - list
   - watch
 - apiGroups:
+  - argoproj.io
+  resources:
+  - workflows
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - networking.k8s.io
   resources:
   - networkpolicies
@@ -201,7 +213,7 @@ rules:
   - list
   - watch
 - apiGroups:
-  - openchoreo.dev
+  - openriti.dev
   resources:
   - releaselines
   verbs:
