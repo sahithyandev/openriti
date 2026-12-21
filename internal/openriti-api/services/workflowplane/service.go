@@ -17,7 +17,6 @@ import (
 
 	openritiv1alpha1 "github.com/openriti-platform/openriti/api/v1alpha1"
 	kubernetesClient "github.com/openriti-platform/openriti/internal/clients/kubernetes"
-	argoproj "github.com/openriti-platform/openriti/internal/dataplane/kubernetes/types/argoproj.io/workflow/v1alpha1"
 	"github.com/openriti-platform/openriti/internal/openriti-api/services"
 )
 
@@ -187,7 +186,7 @@ func (s *workflowPlaneService) DeleteWorkflowPlane(ctx context.Context, namespac
 }
 
 // getFirstWorkflowPlane retrieves the first workflow plane in a namespace.
-// Used internally by GetWorkflowPlaneClient and ArgoWorkflowExists.
+// Used internally by GetWorkflowPlaneClient and ResourceExists.
 func (s *workflowPlaneService) getFirstWorkflowPlane(ctx context.Context, namespaceName string) (*openritiv1alpha1.WorkflowPlane, error) {
 	var workflowPlanes openritiv1alpha1.WorkflowPlaneList
 	if err := s.k8sClient.List(ctx, &workflowPlanes, client.InNamespace(namespaceName)); err != nil {
@@ -224,9 +223,9 @@ func (s *workflowPlaneService) GetWorkflowPlaneClient(ctx context.Context, names
 	return workflowPlaneClient, nil
 }
 
-// ArgoWorkflowExists checks whether the Argo Workflow resource referenced by the
-// given RunReference still exists on the workflow plane. Returns true if it exists.
-func (s *workflowPlaneService) ArgoWorkflowExists(
+// ResourceExists checks whether the resource referenced by runReference exists
+// on the workflow plane. Returns true if it exists.
+func (s *workflowPlaneService) ResourceExists(
 	ctx context.Context,
 	namespaceName string,
 	runReference *openritiv1alpha1.ResourceReference,
@@ -241,16 +240,20 @@ func (s *workflowPlaneService) ArgoWorkflowExists(
 		return false
 	}
 
-	argoWorkflow := &unstructured.Unstructured{}
-	argoWorkflow.SetGroupVersionKind(schema.GroupVersionKind{Group: "argoproj.io", Version: "v1alpha1", Kind: "Workflow"})
+	gv, err := schema.ParseGroupVersion(runReference.APIVersion)
+	if err != nil || runReference.Kind == "" {
+		return false
+	}
+	resource := &unstructured.Unstructured{}
+	resource.SetGroupVersionKind(gv.WithKind(runReference.Kind))
 	if err := wpClient.Get(ctx, types.NamespacedName{
 		Name:      runReference.Name,
 		Namespace: runReference.Namespace,
-	}, argoWorkflow); err != nil {
+	}, resource); err != nil {
 		if client.IgnoreNotFound(err) == nil {
 			return false
 		}
-		s.logger.Debug("Failed to check argo workflow existence on workflow plane", "error", err)
+		s.logger.Debug("Failed to check resource existence on workflow plane", "error", err)
 		return false
 	}
 

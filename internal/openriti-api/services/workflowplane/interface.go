@@ -27,7 +27,7 @@ type Service interface {
 	// Used by internal services for cross-cluster operations.
 	GetWorkflowPlaneClient(ctx context.Context, namespaceName string) (client.Client, error)
 
-	// ArgoWorkflowExists checks whether the Argo Workflow referenced by runReference
+	// ResourceExists checks whether the resource referenced by runReference
 	// still exists on the workflow plane. Used by internal services.
-	ArgoWorkflowExists(ctx context.Context, namespaceName string, runReference *openritiv1alpha1.ResourceReference) bool
+	ResourceExists(ctx context.Context, namespaceName string, runReference *openritiv1alpha1.ResourceReference) bool
 }

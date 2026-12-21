@@ -27,12 +27,12 @@ func (_m *MockService) EXPECT() *MockService_Expecter {
 	return &MockService_Expecter{mock: &_m.Mock}
 }
 
-// ArgoWorkflowExists provides a mock function with given fields: ctx, namespaceName, runReference
-func (_m *MockService) ArgoWorkflowExists(ctx context.Context, namespaceName string, runReference *v1alpha1.ResourceReference) bool {
+// ResourceExists provides a mock function with given fields: ctx, namespaceName, runReference
+func (_m *MockService) ResourceExists(ctx context.Context, namespaceName string, runReference *v1alpha1.ResourceReference) bool {
 	ret := _m.Called(ctx, namespaceName, runReference)
 
 	if len(ret) == 0 {
-		panic("no return value specified for ArgoWorkflowExists")
+		panic("no return value specified for ResourceExists")
 	}
 
 	var r0 bool
@@ -45,32 +45,32 @@ func (_m *MockService) ArgoWorkflowExists(ctx context.Context, namespaceName str
 	return r0
 }
 
-// MockService_ArgoWorkflowExists_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ArgoWorkflowExists'
-type MockService_ArgoWorkflowExists_Call struct {
+// MockService_ResourceExists_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ResourceExists'
+type MockService_ResourceExists_Call struct {
 	*mock.Call
 }
 
-// ArgoWorkflowExists is a helper method to define mock.On call
+// ResourceExists is a helper method to define mock.On call
 //   - ctx context.Context
 //   - namespaceName string
 //   - runReference *v1alpha1.ResourceReference
-func (_e *MockService_Expecter) ArgoWorkflowExists(ctx interface{}, namespaceName interface{}, runReference interface{}) *MockService_ArgoWorkflowExists_Call {
-	return &MockService_ArgoWorkflowExists_Call{Call: _e.mock.On("ArgoWorkflowExists", ctx, namespaceName, runReference)}
+func (_e *MockService_Expecter) ResourceExists(ctx interface{}, namespaceName interface{}, runReference interface{}) *MockService_ResourceExists_Call {
+	return &MockService_ResourceExists_Call{Call: _e.mock.On("ResourceExists", ctx, namespaceName, runReference)}
 }
 
-func (_c *MockService_ArgoWorkflowExists_Call) Run(run func(ctx context.Context, namespaceName string, runReference *v1alpha1.ResourceReference)) *MockService_ArgoWorkflowExists_Call {
+func (_c *MockService_ResourceExists_Call) Run(run func(ctx context.Context, namespaceName string, runReference *v1alpha1.ResourceReference)) *MockService_ResourceExists_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		run(args[0].(context.Context), args[1].(string), args[2].(*v1alpha1.ResourceReference))
 	})
 	return _c
 }
 
-func (_c *MockService_ArgoWorkflowExists_Call) Return(_a0 bool) *MockService_ArgoWorkflowExists_Call {
+func (_c *MockService_ResourceExists_Call) Return(_a0 bool) *MockService_ResourceExists_Call {
 	_c.Call.Return(_a0)
 	return _c
 }
 
-func (_c *MockService_ArgoWorkflowExists_Call) RunAndReturn(run func(context.Context, string, *v1alpha1.ResourceReference) bool) *MockService_ArgoWorkflowExists_Call {
+func (_c *MockService_ResourceExists_Call) RunAndReturn(run func(context.Context, string, *v1alpha1.ResourceReference) bool) *MockService_ResourceExists_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -30,7 +30,7 @@ var _ Service = (*workflowPlaneServiceWithAuthz)(nil)
 // NewServiceWithAuthz creates a workflow plane service with authorization checks.
 func NewServiceWithAuthz(k8sClient client.Client, authzPDP authz.PDP, logger *slog.Logger) Service {
 	return &workflowPlaneServiceWithAuthz{
-		internal: NewService(k8sClient, nil, logger), // nil provider is OK — authz wrapper stubs GetWorkflowPlaneClient/ArgoWorkflowExists
+		internal: NewService(k8sClient, nil, logger), // nil provider is OK — authz wrapper stubs workflow plane client access
 		authz:    services.NewAuthzChecker(authzPDP, logger),
 	}
 }
@@ -113,7 +113,7 @@ func (s *workflowPlaneServiceWithAuthz) GetWorkflowPlaneClient(_ context.Context
 	return nil, errNotImplemented
 }
 
-// ArgoWorkflowExists is not implemented on the authz-wrapped service as it is not exposed externally.
-func (s *workflowPlaneServiceWithAuthz) ArgoWorkflowExists(_ context.Context, _ string, _ *openritiv1alpha1.ResourceReference) bool {
+// ResourceExists is not implemented on the authz-wrapped service as it is not exposed externally.
+func (s *workflowPlaneServiceWithAuthz) ResourceExists(_ context.Context, _ string, _ *openritiv1alpha1.ResourceReference) bool {
 	return false
 }
