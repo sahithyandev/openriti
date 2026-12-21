@@ -159,37 +159,55 @@ cluster_exists() {
 	k3d cluster list | awk -v name="$CLUSTER_NAME" 'NR > 1 && $1 == name { found = 1 } END { exit !found }'
 }
 
+wait_for_workflow_crd() {
+	kubectl --context "$KUBE_CONTEXT" wait \
+		--for=condition=Established crd/clusterworkflows.openriti.dev --timeout=2m
+}
+
 helm_release_exists() {
 	helm status "$1" --namespace "$2" --kube-context "$KUBE_CONTEXT" >/dev/null 2>&1
 }
 
 if ! cluster_exists; then
 	echo "Creating and installing the local E2E environment (first run can take several minutes)."
-	make e2e.setup E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
+	make e2e.setup-cluster E2E_CLUSTER_NAME="$CLUSTER_NAME"
+	make e2e.setup-prerequisites E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_SETUP_TIMEOUT=10m "${CACHED_CHART_MAKE_ARGS[@]}"
+	make e2e.setup-install E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
+	wait_for_workflow_crd
+	make e2e.setup-configure E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true
 elif ! helm_release_exists openriti-control-plane "$CP_NAMESPACE"; then
 	echo "Installing openriti into the existing k3d cluster."
 	make e2e.setup-prerequisites E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_SETUP_TIMEOUT=10m "${CACHED_CHART_MAKE_ARGS[@]}"
 	make e2e.setup-install E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
+	wait_for_workflow_crd
 	make e2e.setup-configure E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true
 elif ! helm_release_exists openriti-workflow-plane "$WP_NAMESPACE"; then
 	echo "Adding the workflow plane to the existing openriti installation."
 	make e2e.setup-prerequisites E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_SETUP_TIMEOUT=10m "${CACHED_CHART_MAKE_ARGS[@]}"
 	make e2e.setup-install E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
+	wait_for_workflow_crd
 	make e2e.setup-configure E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true
 fi
 
 if ! kubectl --context "$KUBE_CONTEXT" get clusterworkflowplane default >/dev/null 2>&1; then
 	echo "Registering the default workflow plane and other getting-started resources."
+	wait_for_workflow_crd
 	make e2e.setup-configure E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true
 fi
 
 # Keep the installed API and permissions aligned with this checkout.
 make install KUBECTL="kubectl --context $KUBE_CONTEXT"
-helm upgrade openriti-control-plane "$ROOT_DIR/install/helm/openriti-control-plane" \
-	--namespace "$CP_NAMESPACE" \
-	--kube-context "$KUBE_CONTEXT" \
-	--reuse-values \
-	--wait --timeout 5m
+wait_for_workflow_crd
+CONTROL_PLANE_CHART="$ROOT_DIR/install/helm/openriti-control-plane"
+if [[ -f "$CONTROL_PLANE_CHART/Chart.yaml" ]]; then
+	helm upgrade openriti-control-plane "$CONTROL_PLANE_CHART" \
+		--namespace "$CP_NAMESPACE" \
+		--kube-context "$KUBE_CONTEXT" \
+		--reuse-values \
+		--wait --timeout 5m
+else
+	echo "Skipping control plane Helm upgrade: no chart at $CONTROL_PLANE_CHART/Chart.yaml (using the running release values)." >&2
+fi
 
 # Build, load, and restart the controller from the current checkout.
 make k3d.update.controller K3D_CLUSTER_NAME="$CLUSTER_NAME"
