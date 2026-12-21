@@ -10,14 +10,14 @@ if [[ -f "$ROOT_DIR/.env.local" ]]; then
 	source "$ROOT_DIR/.env.local"
 	set +a
 fi
-CLUSTER_NAME="openchoreo-e2e"
+CLUSTER_NAME="openriti-e2e"
 KUBE_CONTEXT="k3d-${CLUSTER_NAME}"
-CP_NAMESPACE="openchoreo-control-plane"
-WP_NAMESPACE="openchoreo-workflow-plane"
-ADAPTER_IMAGE="ghcr.io/openchoreo/argo-module-adapter:latest-dev"
-TEKTON_ADAPTER_IMAGE="ghcr.io/openchoreo/tekton-module-adapter:latest-dev"
-GITHUB_ACTIONS_ADAPTER_IMAGE="ghcr.io/openchoreo/github-actions-module-adapter:latest-dev"
-HELM_CHART_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/openchoreo/local-cwe-test/charts"
+CP_NAMESPACE="openriti-control-plane"
+WP_NAMESPACE="openriti-workflow-plane"
+ADAPTER_IMAGE="ghcr.io/openriti/argo-module-adapter:latest-dev"
+TEKTON_ADAPTER_IMAGE="ghcr.io/openriti/tekton-module-adapter:latest-dev"
+GITHUB_ACTIONS_ADAPTER_IMAGE="ghcr.io/openriti/github-actions-module-adapter:latest-dev"
+HELM_CHART_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/openriti/local-cwe-test/charts"
 CERT_MANAGER_VERSION="v1.19.4"
 ESO_VERSION="2.0.1"
 KGATEWAY_VERSION="v2.3.11"
@@ -37,7 +37,7 @@ run_reference=""
 TEKTON_COMPONENT_WORKFLOW_OVERRIDE=false
 GITHUB_ACTIONS_OWNER="${GITHUB_ACTIONS_OWNER:-}"
 GITHUB_ACTIONS_REPOSITORY="${GITHUB_ACTIONS_REPOSITORY:-}"
-GITHUB_ACTIONS_WORKFLOW="${GITHUB_ACTIONS_WORKFLOW:-openchoreo-github-actions-smoke-test.yml}"
+GITHUB_ACTIONS_WORKFLOW="${GITHUB_ACTIONS_WORKFLOW:-openriti-github-actions-smoke-test.yml}"
 GITHUB_ACTIONS_REF="${GITHUB_ACTIONS_REF:-main}"
 GITHUB_ACTIONS_APP_ID="${GITHUB_ACTIONS_APP_ID:-}"
 GITHUB_ACTIONS_INSTALLATION_ID="${GITHUB_ACTIONS_INSTALLATION_ID:-}"
@@ -51,11 +51,11 @@ usage() {
 	cat <<EOF
 Usage: $0 [--argo] [--tekton] [--github-actions] [--failure-cycle]
 
-Bootstraps OpenChoreo on the local '${CLUSTER_NAME}' k3d cluster when needed,
+Bootstraps openriti on the local '${CLUSTER_NAME}' k3d cluster when needed,
 updates the controller, deploys the selected workflow engine modules, then checks
 engine selection, WorkflowRun submission/status, and adapter logs. GitHub Actions
 reads optional local settings from .env.local, or accepts the environment variables
-documented in install/helm/openchoreo-github-actions-module/README.md.
+documented in install/helm/openriti-github-actions-module/README.md.
 
 Options:
   --argo           Install the Argo module and run its workflow smoke test.
@@ -166,13 +166,13 @@ helm_release_exists() {
 if ! cluster_exists; then
 	echo "Creating and installing the local E2E environment (first run can take several minutes)."
 	make e2e.setup E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
-elif ! helm_release_exists openchoreo-control-plane "$CP_NAMESPACE"; then
-	echo "Installing OpenChoreo into the existing k3d cluster."
+elif ! helm_release_exists openriti-control-plane "$CP_NAMESPACE"; then
+	echo "Installing openriti into the existing k3d cluster."
 	make e2e.setup-prerequisites E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_SETUP_TIMEOUT=10m "${CACHED_CHART_MAKE_ARGS[@]}"
 	make e2e.setup-install E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
 	make e2e.setup-configure E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true
-elif ! helm_release_exists openchoreo-workflow-plane "$WP_NAMESPACE"; then
-	echo "Adding the workflow plane to the existing OpenChoreo installation."
+elif ! helm_release_exists openriti-workflow-plane "$WP_NAMESPACE"; then
+	echo "Adding the workflow plane to the existing openriti installation."
 	make e2e.setup-prerequisites E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_SETUP_TIMEOUT=10m "${CACHED_CHART_MAKE_ARGS[@]}"
 	make e2e.setup-install E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true E2E_HELM_SOURCE=local "${CACHED_CHART_MAKE_ARGS[@]}"
 	make e2e.setup-configure E2E_CLUSTER_NAME="$CLUSTER_NAME" E2E_WITH_BUILD=true
@@ -185,7 +185,7 @@ fi
 
 # Keep the installed API and permissions aligned with this checkout.
 make install KUBECTL="kubectl --context $KUBE_CONTEXT"
-helm upgrade openchoreo-control-plane "$ROOT_DIR/install/helm/openchoreo-control-plane" \
+helm upgrade openriti-control-plane "$ROOT_DIR/install/helm/openriti-control-plane" \
 	--namespace "$CP_NAMESPACE" \
 	--kube-context "$KUBE_CONTEXT" \
 	--reuse-values \
@@ -198,16 +198,16 @@ make k3d.update.controller K3D_CLUSTER_NAME="$CLUSTER_NAME"
 # this image; importing it is a direct k3d operation because there is no adapter
 # image-load target yet.
 if [[ "$RUN_ARGO" == true ]]; then
-	make docker.build.argo-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openchoreo
+	make docker.build.argo-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openriti
 	k3d image import "$ADAPTER_IMAGE" --cluster "$CLUSTER_NAME"
 	helm repo add argo https://argoproj.github.io/argo-helm
-	helm dependency build "$ROOT_DIR/install/helm/openchoreo-argo-module"
-	helm upgrade --install argo-adapter "$ROOT_DIR/install/helm/openchoreo-argo-module" \
+	helm dependency build "$ROOT_DIR/install/helm/openriti-argo-module"
+	helm upgrade --install argo-adapter "$ROOT_DIR/install/helm/openriti-argo-module" \
 	--namespace "$WP_NAMESPACE" --create-namespace \
 	--kube-context "$KUBE_CONTEXT" \
 	--set engine.namespace="$WP_NAMESPACE" \
 	--set fullnameOverride=argo-adapter \
-	--set image.repository=ghcr.io/openchoreo/argo-module-adapter \
+	--set image.repository=ghcr.io/openriti/argo-module-adapter \
 	--set image.tag=latest-dev \
 	--set image.pullPolicy=IfNotPresent \
 	--set-string 'adapter.capabilities[0]=logs' \
@@ -217,19 +217,19 @@ if [[ "$RUN_ARGO" == true ]]; then
 fi
 
 if [[ "$RUN_TEKTON" == true ]]; then
-	make docker.build.tekton-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openchoreo
+	make docker.build.tekton-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openriti
 	k3d image import "$TEKTON_ADAPTER_IMAGE" --cluster "$CLUSTER_NAME"
 	helm repo add cdf-tekton https://cdfoundation.github.io/tekton-helm-chart --force-update
-	helm dependency build "$ROOT_DIR/install/helm/openchoreo-tekton-module"
+	helm dependency build "$ROOT_DIR/install/helm/openriti-tekton-module"
 	if ! kubectl --context "$KUBE_CONTEXT" get namespace "$TEKTON_WORKFLOW_NAMESPACE" >/dev/null 2>&1; then
 		kubectl --context "$KUBE_CONTEXT" create namespace "$TEKTON_WORKFLOW_NAMESPACE"
 	fi
-	helm upgrade --install tekton-adapter "$ROOT_DIR/install/helm/openchoreo-tekton-module" \
+	helm upgrade --install tekton-adapter "$ROOT_DIR/install/helm/openriti-tekton-module" \
 	--namespace "$WP_NAMESPACE" --create-namespace \
 	--kube-context "$KUBE_CONTEXT" \
 	--set engine.namespace="$WP_NAMESPACE" \
 	--set fullnameOverride=tekton-adapter \
-	--set image.repository=ghcr.io/openchoreo/tekton-module-adapter \
+	--set image.repository=ghcr.io/openriti/tekton-module-adapter \
 	--set image.tag=latest-dev \
 	--set image.pullPolicy=IfNotPresent \
 	--set "tekton.tasks.namespaces[0]=${TEKTON_WORKFLOW_NAMESPACE}" \
@@ -239,7 +239,7 @@ if [[ "$RUN_TEKTON" == true ]]; then
 fi
 
 if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
-	make docker.build.github-actions-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openchoreo
+	make docker.build.github-actions-module-adapter TAG=latest-dev IMAGE_REPO_PREFIX=ghcr.io/openriti
 	k3d image import "$GITHUB_ACTIONS_ADAPTER_IMAGE" --cluster "$CLUSTER_NAME"
 	kubectl --context "$KUBE_CONTEXT" create secret generic "$GITHUB_ACTIONS_SECRET_NAME" \
 		--namespace "$WP_NAMESPACE" \
@@ -248,11 +248,11 @@ if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
 		--from-file="GITHUB_PRIVATE_KEY=$GITHUB_ACTIONS_PRIVATE_KEY_PATH" \
 		--dry-run=client -o yaml |
 		kubectl --context "$KUBE_CONTEXT" apply -f -
-	helm upgrade --install github-actions-adapter "$ROOT_DIR/install/helm/openchoreo-github-actions-module" \
+	helm upgrade --install github-actions-adapter "$ROOT_DIR/install/helm/openriti-github-actions-module" \
 		--namespace "$WP_NAMESPACE" --create-namespace \
 		--kube-context "$KUBE_CONTEXT" \
 		--set fullnameOverride=github-actions-adapter \
-		--set image.repository=ghcr.io/openchoreo/github-actions-module-adapter \
+		--set image.repository=ghcr.io/openriti/github-actions-module-adapter \
 		--set image.tag=latest-dev \
 		--set image.pullPolicy=IfNotPresent \
 		--set-string "adapter.apiURL=$GITHUB_ACTIONS_API_URL" \
@@ -430,10 +430,10 @@ fi
 
 if [[ "$RUN_GITHUB_ACTIONS" == true ]]; then
 	GITHUB_ACTIONS_RUN_NAME="github-actions-smoke-${suffix}"
-	GITHUB_ACTIONS_MESSAGE="OpenChoreo local adapter smoke test ${suffix}"
+	GITHUB_ACTIONS_MESSAGE="openriti local adapter smoke test ${suffix}"
 	echo "Starting a WorkflowRun that dispatches ${GITHUB_ACTIONS_OWNER}/${GITHUB_ACTIONS_REPOSITORY}:${GITHUB_ACTIONS_WORKFLOW}..."
 	kubectl --context "$KUBE_CONTEXT" apply -f - <<EOF
-apiVersion: openchoreo.dev/v1alpha1
+apiVersion: openriti.dev/v1alpha1
 kind: WorkflowRun
 metadata:
   name: ${GITHUB_ACTIONS_RUN_NAME}
@@ -479,7 +479,7 @@ EOF
 	echo "WorkflowRun received adapter runRef ${GITHUB_ACTIONS_RUN_REF} and task ${github_actions_task}."
 
 	echo "Port-forwarding the GitHub Actions adapter and checking run logs..."
-	github_actions_port_forward_log="${TMPDIR:-/tmp}/openchoreo-github-actions-adapter-port-forward.log"
+	github_actions_port_forward_log="${TMPDIR:-/tmp}/openriti-github-actions-adapter-port-forward.log"
 	kubectl --context "$KUBE_CONTEXT" port-forward -n "$WP_NAMESPACE" service/github-actions-adapter 18081:8080 \
 		>"$github_actions_port_forward_log" 2>&1 &
 	GITHUB_ACTIONS_PORT_FORWARD_PID=$!
@@ -555,7 +555,7 @@ kubectl --context "$KUBE_CONTEXT" get workflow "$run_reference" -n "$WP_NAMESPAC
 # Query logs from the advertised adapter capability and assert the Argo task
 # pod emitted logs. Print the response for local troubleshooting.
 echo "Port-forwarding the adapter and querying task logs..."
-port_forward_log="${TMPDIR:-/tmp}/openchoreo-argo-adapter-port-forward.log"
+port_forward_log="${TMPDIR:-/tmp}/openriti-argo-adapter-port-forward.log"
 kubectl --context "$KUBE_CONTEXT" port-forward -n "$WP_NAMESPACE" service/argo-adapter 18080:8080 \
 	>"$port_forward_log" 2>&1 &
 PORT_FORWARD_PID=$!
