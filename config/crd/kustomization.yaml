@@ -34,6 +34,7 @@ resources:
   - bases/openriti.dev_clusterauthzroles.yaml
   - bases/openriti.dev_clusterauthzrolebindings.yaml
   - bases/openriti.dev_clusterworkflowengines.yaml
+  - bases/openriti.dev_workflowengines.yaml
   - bases/openriti.dev_clusterworkflowplanes.yaml
   - bases/openriti.dev_clusterdataplanes.yaml
   - bases/openriti.dev_clusterobservabilityplanes.yaml

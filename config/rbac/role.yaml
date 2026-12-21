@@ -196,6 +196,7 @@ rules:
   - resourcetypes/status
   - secretreferences/status
   - traits/status
+  - workflowengines/status
   - workflowplanes/status
   - workflowruns/status
   - workflows/status
@@ -208,6 +209,7 @@ rules:
   - openriti.dev
   resources:
   - clusterworkflowengines
+  - workflowengines
   verbs:
   - get
   - list

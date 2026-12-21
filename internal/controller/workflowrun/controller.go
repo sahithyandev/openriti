@@ -163,7 +163,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 	}
 	workflowRun.Status.EngineName = engineName
 	engine := &openritidevv1alpha1.ClusterWorkflowEngine{}
-	if err := r.Get(ctx, types.NamespacedName{Name: engineName}, engine); err != nil {
+	// A namespaced engine belongs to the workflow's namespace. If none exists,
+	// retain compatibility with cluster-wide engine registrations.
+	namespacedEngine := &openritidevv1alpha1.WorkflowEngine{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: workflowRun.Namespace, Name: engineName}, namespacedEngine); err == nil {
+		engine.Spec = openritidevv1alpha1.ClusterWorkflowEngineSpec(namespacedEngine.Spec)
+	} else if errors.IsNotFound(err) {
+		if err := r.Get(ctx, types.NamespacedName{Name: engineName}, engine); err != nil {
+			setWorkflowEngineResolutionFailedCondition(workflowRun, fmt.Errorf("%q: %w", engineName, err))
+			return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+		}
+	} else {
 		setWorkflowEngineResolutionFailedCondition(workflowRun, fmt.Errorf("%q: %w", engineName, err))
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}

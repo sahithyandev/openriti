@@ -31,13 +31,13 @@ import (
 	"github.com/openriti-platform/openriti/internal/controller"
 	"github.com/openriti-platform/openriti/internal/controller/clustercomponenttype"
 	"github.com/openriti-platform/openriti/internal/controller/clusterdataplane"
-	"github.com/openriti-platform/openriti/internal/controller/clusterworkflowengine"
 	"github.com/openriti-platform/openriti/internal/controller/clusterendpointtype"
 	"github.com/openriti-platform/openriti/internal/controller/clusterobservabilityplane"
 	"github.com/openriti-platform/openriti/internal/controller/clusterprojecttype"
 	"github.com/openriti-platform/openriti/internal/controller/clusterresourcetype"
 	"github.com/openriti-platform/openriti/internal/controller/clustertrait"
 	"github.com/openriti-platform/openriti/internal/controller/clusterworkflow"
+	"github.com/openriti-platform/openriti/internal/controller/clusterworkflowengine"
 	"github.com/openriti-platform/openriti/internal/controller/clusterworkflowplane"
 	"github.com/openriti-platform/openriti/internal/controller/component"
 	"github.com/openriti-platform/openriti/internal/controller/componentrelease"
@@ -66,6 +66,7 @@ import (
 	"github.com/openriti-platform/openriti/internal/controller/secretreference"
 	"github.com/openriti-platform/openriti/internal/controller/trait"
 	"github.com/openriti-platform/openriti/internal/controller/workflow"
+	"github.com/openriti-platform/openriti/internal/controller/workflowengine"
 	"github.com/openriti-platform/openriti/internal/controller/workflowplane"
 	"github.com/openriti-platform/openriti/internal/controller/workflowrun"
 	"github.com/openriti-platform/openriti/internal/controller/workload"
@@ -195,6 +196,11 @@ func setupControlPlaneControllers(
 			APIReader:           mgr.GetAPIReader(),
 		},
 		&clusterworkflowengine.Reconciler{
+			Client:        c,
+			Scheme:        s,
+			GatewayClient: gwClient,
+		},
+		&workflowengine.Reconciler{
 			Client:        c,
 			Scheme:        s,
 			GatewayClient: gwClient,
