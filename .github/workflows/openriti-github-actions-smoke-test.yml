@@ -1,14 +1,14 @@
-name: OpenChoreo GitHub Actions adapter smoke test
-run-name: OpenChoreo-${{ inputs.openchoreoWorkflowRunUid }}-${{ inputs.openchoreoContentHash }}
+name: OpenRiti GitHub Actions adapter smoke test
+run-name: OpenRiti-${{ inputs.openritiWorkflowRunUid }}-${{ inputs.openritiContentHash }}
 on:
   workflow_dispatch:
     inputs:
-      openchoreoWorkflowRunUid:
-        description: OpenChoreo WorkflowRun UID
+      openritiWorkflowRunUid:
+        description: OpenRiti WorkflowRun UID
         required: true
         type: string
-      openchoreoContentHash:
-        description: OpenChoreo run content hash
+      openritiContentHash:
+        description: OpenRiti run content hash
         required: true
         type: string
       smokeMessage:
@@ -25,4 +25,4 @@ jobs:
           SMOKE_MESSAGE: ${{ inputs.smokeMessage }}
         run: |
           printf '%s\n' "$SMOKE_MESSAGE"
-          printf 'WorkflowRun UID: %s\n' '${{ inputs.openchoreoWorkflowRunUid }}'
+          printf 'WorkflowRun UID: %s\n' '${{ inputs.openritiWorkflowRunUid }}'
