@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -355,7 +357,85 @@ func (s *workflowRunService) GetWorkflowRunLogs(ctx context.Context, namespaceNa
 		return nil, fmt.Errorf("failed to resolve workflow plane ref: %w", err)
 	}
 
-	return s.getArgoWorkflowRunLogs(ctx, namespaceName, workflowRun.Status.RunReference, workflowPlaneRef, taskName, sinceSeconds)
+	return s.queryWorkflowEngineLogs(ctx, namespaceName, workflowRun, workflowPlaneRef, taskName, sinceSeconds)
+}
+
+// queryWorkflowEngineLogs delegates log retrieval to the adapter selected by the Workflow.
+func (s *workflowRunService) queryWorkflowEngineLogs(ctx context.Context, namespaceName string, run *openritiv1alpha1.WorkflowRun, planeRef *openritiv1alpha1.WorkflowPlaneRef, taskName string, sinceSeconds *int64) ([]models.WorkflowRunLogEntry, error) {
+	query := map[string]any{"taskName": taskName}
+	if sinceSeconds != nil {
+		since := time.Now().Add(-time.Duration(*sinceSeconds) * time.Second).UTC()
+		query["sinceTime"] = since.Format(time.RFC3339Nano)
+	}
+	entries, err := s.queryWorkflowEngine(ctx, namespaceName, run, planeRef, "logs", query)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]models.WorkflowRunLogEntry, 0, len(entries))
+	for _, entry := range entries {
+		result = append(result, models.WorkflowRunLogEntry{Timestamp: stringValue(entry["timestamp"]), Log: stringValue(entry["log"])})
+	}
+	return result, nil
+}
+
+func stringValue(v any) string { s, _ := v.(string); return s }
+
+// queryWorkflowEngine resolves the selected WorkflowEngine and sends a query through its plane adapter.
+func (s *workflowRunService) queryWorkflowEngine(ctx context.Context, namespaceName string, run *openritiv1alpha1.WorkflowRun, _ *openritiv1alpha1.WorkflowPlaneRef, operation string, query map[string]any) ([]map[string]any, error) {
+	if s.gwClient == nil {
+		return nil, fmt.Errorf("gateway client is not configured")
+	}
+	workflow, err := controller.ResolveWorkflow(ctx, s.k8sClient, namespaceName, run.Spec.Workflow.Kind, run.Spec.Workflow.Name)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve workflow engine: %w", err)
+	}
+	engineName := "argo"
+	if ref := workflow.GetWorkflowSpec().EngineRef; ref != nil && ref.Name != "" {
+		engineName = ref.Name
+	}
+	engine := &openritiv1alpha1.ClusterWorkflowEngine{}
+	namespaced := &openritiv1alpha1.WorkflowEngine{}
+	if err := s.k8sClient.Get(ctx, types.NamespacedName{Namespace: namespaceName, Name: engineName}, namespaced); err == nil {
+		engine.Spec = openritiv1alpha1.ClusterWorkflowEngineSpec(namespaced.Spec)
+	} else if client.IgnoreNotFound(err) != nil {
+		return nil, fmt.Errorf("failed to get workflow engine: %w", err)
+	} else if err := s.k8sClient.Get(ctx, types.NamespacedName{Name: engineName}, engine); err != nil {
+		return nil, fmt.Errorf("failed to get workflow engine: %w", err)
+	}
+	planeRef := &openritiv1alpha1.WorkflowPlaneRef{Kind: openritiv1alpha1.WorkflowPlaneRefKindClusterWorkflowPlane, Name: engine.Spec.WorkflowPlaneRef.Name}
+	plane, err := controller.GetWorkflowPlaneFromRef(ctx, s.k8sClient, namespaceName, planeRef)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve workflow plane: %w", err)
+	}
+	body, err := json.Marshal(query)
+	if err != nil {
+		return nil, err
+	}
+	svc := engine.Spec.Adapter.ServiceRef
+	path := fmt.Sprintf("api/v1/namespaces/%s/services/http:%s:%d/proxy/api/%s/workflow-runs/%s/%s/query", url.PathEscape(svc.Namespace), url.PathEscape(svc.Name), svc.Port, url.PathEscape(engine.Spec.Adapter.APIVersion), url.PathEscape(run.Status.RunReference.Name), operation)
+	planeID := plane.ClusterWorkflowPlane.Spec.PlaneID
+	if planeID == "" {
+		planeID = plane.GetName()
+	}
+	resp, err := s.gwClient.PostK8sRequest(ctx, "workflowplane", planeID, "_cluster", plane.GetName(), path, body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query workflow engine adapter: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read workflow engine adapter response: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("workflow engine adapter returned HTTP %d: %s", resp.StatusCode, string(data))
+	}
+	var response struct {
+		Entries []map[string]any `json:"entries"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil {
+		return nil, fmt.Errorf("failed to decode workflow engine adapter response: %w", err)
+	}
+	return response.Entries, nil
 }
 
 // getArgoWorkflowRunLogs retrieves logs from an Argo Workflow run.
@@ -647,7 +727,15 @@ func (s *workflowRunService) GetWorkflowRunEvents(ctx context.Context, namespace
 		return nil, fmt.Errorf("failed to resolve workflow plane ref: %w", err)
 	}
 
-	return s.getArgoWorkflowRunEvents(ctx, namespaceName, workflowRun.Status.RunReference, workflowPlaneRef, taskName)
+	entries, err := s.queryWorkflowEngine(ctx, namespaceName, &workflowRun, workflowPlaneRef, "events", map[string]any{"taskName": taskName})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]models.WorkflowRunEventEntry, 0, len(entries))
+	for _, entry := range entries {
+		result = append(result, models.WorkflowRunEventEntry{Timestamp: stringValue(entry["timestamp"]), Type: stringValue(entry["type"]), Reason: stringValue(entry["reason"]), Message: stringValue(entry["message"])})
+	}
+	return result, nil
 }
 
 // getArgoWorkflowRunEvents retrieves events from an Argo Workflow run.
