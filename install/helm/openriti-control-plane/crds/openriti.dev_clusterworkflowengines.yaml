@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
-  name: clusterworkflowengines.openchoreo.dev
+  name: clusterworkflowengines.openriti.dev
 spec:
-  group: openchoreo.dev
+  group: openriti.dev
   names:
     kind: ClusterWorkflowEngine
     listKind: ClusterWorkflowEngineList
@@ -55,7 +55,7 @@ spec:
                   API version.
                 properties:
                   apiVersion:
-                    description: APIVersion is the version of the OpenChoreo workflow
+                    description: APIVersion is the version of the OpenRiti workflow
                       engine adapter API.
                     minLength: 1
                     type: string
