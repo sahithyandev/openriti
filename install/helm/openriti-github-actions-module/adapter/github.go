@@ -116,7 +116,7 @@ func (l *KubernetesRunLedger) Claim(ctx context.Context, uid, contentHash string
 	now := time.Now().UTC()
 	cm, err := configMaps.Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		created, createErr := configMaps.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{"app.kubernetes.io/managed-by": "openchoreo-github-actions-module"}}, Data: map[string]string{"workflowRunUid": uid, "contentHash": contentHash, "attemptAt": now.Format(time.RFC3339Nano)}}, metav1.CreateOptions{})
+		created, createErr := configMaps.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{"app.kubernetes.io/managed-by": "openriti-github-actions-module"}}, Data: map[string]string{"workflowRunUid": uid, "contentHash": contentHash, "attemptAt": now.Format(time.RFC3339Nano)}}, metav1.CreateOptions{})
 		if createErr == nil {
 			return ledgerRecordFromConfigMap(created), false, nil
 		}

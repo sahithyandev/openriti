@@ -2,13 +2,13 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "openchoreo-argo-module.fullname" . }}
+  name: {{ include "openriti-argo-module.fullname" . }}
   labels:
-    {{- include "openchoreo-argo-module.labels" . | nindent 4 }}
+    {{- include "openriti-argo-module.labels" . | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "openchoreo-argo-module.selectorLabels" . | nindent 6 }}
+      {{- include "openriti-argo-module.selectorLabels" . | nindent 6 }}
   policyTypes: [Ingress, Egress]
   ingress:
     - from:

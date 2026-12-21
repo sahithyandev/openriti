@@ -1,5 +1,5 @@
 apiVersion: v2
-name: openchoreo-tekton-module
+name: openriti-tekton-module
 description: Helm chart for the OpenChoreo Tekton workflow engine module
 
 # A chart can be either an 'application' or a 'library' chart.

@@ -2,14 +2,14 @@
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: {{ include "openchoreo-argo-module.fullname" . }}
+  name: {{ include "openriti-argo-module.fullname" . }}
   labels:
-    {{- include "openchoreo-argo-module.labels" . | nindent 4 }}
+    {{- include "openriti-argo-module.labels" . | nindent 4 }}
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: {{ include "openchoreo-argo-module.fullname" . }}
+    name: {{ include "openriti-argo-module.fullname" . }}
   minReplicas: {{ .Values.autoscaling.minReplicas }}
   maxReplicas: {{ .Values.autoscaling.maxReplicas }}
   metrics:

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	argoworkflow "github.com/openriti-platform/openriti/install/helm/openchoreo-argo-module/adapter/argotypes/workflow/v1alpha1"
+	argoworkflow "github.com/openriti-platform/openriti/install/helm/openriti-argo-module/adapter/argotypes/workflow/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	workflowRunUIDAnnotation  = "openchoreo.dev/workflowrun-uid"
-	workflowContentAnnotation = "openchoreo.dev/content-sha256"
+	workflowRunUIDAnnotation  = "openriti.dev/workflowrun-uid"
+	workflowContentAnnotation = "openriti.dev/content-sha256"
 	argoWorkflowLabel         = "workflows.argoproj.io/workflow"
 )
 
@@ -173,7 +173,7 @@ func (b *ArgoBackend) Create(ctx context.Context, input RunInput) (CreateRunResp
 	if labelsMap == nil {
 		labelsMap = map[string]string{}
 	}
-	labelsMap["openchoreo.dev/workflowrun"] = name
+	labelsMap["openriti.dev/workflowrun"] = name
 	workflow.SetLabels(labelsMap)
 	annotations := workflow.GetAnnotations()
 	if annotations == nil {

@@ -5,7 +5,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	"github.com/openriti-platform/openriti/install/helm/openchoreo-argo-module/adapter/argotypes/workflow"
+	"github.com/openriti-platform/openriti/install/helm/openriti-argo-module/adapter/argotypes/workflow"
 )
 
 // SchemeGroupVersion is group version used to register these objects

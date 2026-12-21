@@ -23,8 +23,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-const tektonUIDAnnotation = "openchoreo.dev/workflowrun-uid"
-const tektonHashAnnotation = "openchoreo.dev/content-sha256"
+const tektonUIDAnnotation = "openriti.dev/workflowrun-uid"
+const tektonHashAnnotation = "openriti.dev/content-sha256"
 
 var pipelineRunGVR = schema.GroupVersionResource{Group: "tekton.dev", Version: "v1", Resource: "pipelineruns"}
 
@@ -133,7 +133,7 @@ func (b *TektonBackend) Create(ctx context.Context, input RunInput) (CreateRunRe
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	labels["openchoreo.dev/workflowrun"] = name
+	labels["openriti.dev/workflowrun"] = name
 	obj.SetLabels(labels)
 	annotations := obj.GetAnnotations()
 	if annotations == nil {
@@ -183,7 +183,7 @@ func (b *TektonBackend) get(ctx context.Context, ref string) (*unstructured.Unst
 	if _, err := hex.DecodeString(ref[3:]); err != nil {
 		return nil, ErrNotFound
 	}
-	items, err := b.dynamic.Resource(pipelineRunGVR).Namespace(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: "openchoreo.dev/workflowrun=" + ref})
+	items, err := b.dynamic.Resource(pipelineRunGVR).Namespace(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: "openriti.dev/workflowrun=" + ref})
 	if err != nil {
 		return nil, err
 	}

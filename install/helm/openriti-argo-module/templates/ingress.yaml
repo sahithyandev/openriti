@@ -2,9 +2,9 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "openchoreo-argo-module.fullname" . }}
+  name: {{ include "openriti-argo-module.fullname" . }}
   labels:
-    {{- include "openchoreo-argo-module.labels" . | nindent 4 }}
+    {{- include "openriti-argo-module.labels" . | nindent 4 }}
   {{- with .Values.ingress.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -35,7 +35,7 @@ spec:
             {{- end }}
             backend:
               service:
-                name: {{ include "openchoreo-argo-module.fullname" $ }}
+                name: {{ include "openriti-argo-module.fullname" $ }}
                 port:
                   number: {{ $.Values.service.port }}
           {{- end }}

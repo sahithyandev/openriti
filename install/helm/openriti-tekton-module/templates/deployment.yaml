@@ -1,16 +1,16 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "openchoreo-tekton-module.fullname" . }}
+  name: {{ include "openriti-tekton-module.fullname" . }}
   labels:
-    {{- include "openchoreo-tekton-module.labels" . | nindent 4 }}
+    {{- include "openriti-tekton-module.labels" . | nindent 4 }}
 spec:
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
   {{- end }}
   selector:
     matchLabels:
-      {{- include "openchoreo-tekton-module.selectorLabels" . | nindent 6 }}
+      {{- include "openriti-tekton-module.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       {{- with .Values.podAnnotations }}
@@ -18,7 +18,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       labels:
-        {{- include "openchoreo-tekton-module.labels" . | nindent 8 }}
+        {{- include "openriti-tekton-module.labels" . | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -27,7 +27,7 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      serviceAccountName: {{ include "openchoreo-tekton-module.serviceAccountName" . }}
+      serviceAccountName: {{ include "openriti-tekton-module.serviceAccountName" . }}
       {{- with .Values.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
@@ -42,7 +42,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           envFrom:
             - configMapRef:
-                name: {{ include "openchoreo-tekton-module.fullname" . }}
+                name: {{ include "openriti-tekton-module.fullname" . }}
             {{- range .Values.adapter.secretRefs }}
             - secretRef:
                 name: {{ . | quote }}

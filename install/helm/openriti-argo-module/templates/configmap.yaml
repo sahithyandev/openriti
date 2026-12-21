@@ -1,9 +1,9 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "openchoreo-argo-module.fullname" . }}
+  name: {{ include "openriti-argo-module.fullname" . }}
   labels:
-    {{- include "openchoreo-argo-module.labels" . | nindent 4 }}
+    {{- include "openriti-argo-module.labels" . | nindent 4 }}
 data:
   MODULE_ENGINE_NAME: {{ .Values.adapter.engineName | quote }}
   MODULE_LISTEN_ADDRESS: ":{{ .Values.adapter.port }}"

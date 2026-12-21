@@ -1,10 +1,10 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "openchoreo-argo-module.fullname" . }}
+  name: {{ include "openriti-argo-module.fullname" . }}
   namespace: {{ .Values.engine.namespace | default .Release.Namespace }}
   labels:
-    {{- include "openchoreo-argo-module.labels" . | nindent 4 }}
+    {{- include "openriti-argo-module.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["argoproj.io"]
     resources: ["workflows"]
