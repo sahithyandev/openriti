@@ -124,10 +124,10 @@ while true; do
     if [[ -n "$WORKFLOW_NS" ]] && [[ "$WORKFLOW_NS" != "null" ]]; then
         # Check for clone phase
         if [[ ! -v build_phases_seen[clone] ]]; then
-            if kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Running" 2>/dev/null | grep -q "clone-step"; then
+            if grep -q "clone-step" <<< "$(kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Running" 2>/dev/null)"; then
                 log_info "  ↳ Cloning source repository..."
                 build_phases_seen[clone]=1
-            elif kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Succeeded" 2>/dev/null | grep -q "clone-step"; then
+            elif grep -q "clone-step" <<< "$(kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Succeeded" 2>/dev/null)"; then
                 log_success "  ✓ Source repository cloned"
                 build_phases_seen[clone]=1
             fi
@@ -135,10 +135,10 @@ while true; do
 
         # Check for build phase
         if [[ ! -v build_phases_seen[build] ]]; then
-            if kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Running" 2>/dev/null | grep -q "build-step"; then
+            if grep -q "build-step" <<< "$(kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Running" 2>/dev/null)"; then
                 log_info "  ↳ Building Docker image..."
                 build_phases_seen[build]=1
-            elif kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Succeeded" 2>/dev/null | grep -q "build-step"; then
+            elif grep -q "build-step" <<< "$(kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Succeeded" 2>/dev/null)"; then
                 log_success "  ✓ Docker image built"
                 build_phases_seen[build]=1
             fi
@@ -146,10 +146,10 @@ while true; do
 
         # Check for push phase
         if [[ ! -v build_phases_seen[push] ]]; then
-            if kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Running" 2>/dev/null | grep -q "publish-image"; then
+            if grep -q "publish-image" <<< "$(kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Running" 2>/dev/null)"; then
                 log_info "  ↳ Pushing image to registry..."
                 build_phases_seen[push]=1
-            elif kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Succeeded" 2>/dev/null | grep -q "publish-image"; then
+            elif grep -q "publish-image" <<< "$(kubectl get pods -n "$WORKFLOW_NS" -l "workflows.argoproj.io/workflow=${WORKFLOWRUN_NAME}" --field-selector="status.phase=Succeeded" 2>/dev/null)"; then
                 log_success "  ✓ Image pushed to registry"
                 build_phases_seen[push]=1
             fi

@@ -113,7 +113,7 @@ derive_chart_version() {
 
 # Check if k3d cluster exists
 cluster_exists() {
-    k3d cluster list 2>/dev/null | grep -q "^${CLUSTER_NAME} "
+    grep -q "^${CLUSTER_NAME} " <<< "$(k3d cluster list 2>/dev/null)"
 }
 
 # Check if namespace exists
@@ -126,7 +126,9 @@ namespace_exists() {
 helm_release_exists() {
     local release="$1"
     local namespace="$2"
-    helm list -n "$namespace" --short | grep -q "^${release}$"
+    local releases
+    releases=$(helm list -n "$namespace" --short) || return 1
+    grep -q "^${release}$" <<< "$releases"
 }
 
 # Create k3d cluster with specific configuration
@@ -1049,7 +1051,7 @@ install_registry() {
     log_info "Installing Container Registry..."
 
     # Add twuni helm repo if not present
-    if ! helm repo list 2>/dev/null | grep -q "twuni"; then
+    if ! grep -q "twuni" <<< "$(helm repo list 2>/dev/null)"; then
         helm repo add twuni https://twuni.github.io/docker-registry.helm
     fi
     helm repo update twuni
