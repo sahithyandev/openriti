@@ -1,4 +1,4 @@
-// Copyright 2026 The OpenChoreo Authors
+// Copyright 2026 The openriti Authors
 // SPDX-License-Identifier: Apache-2.0
 
 package clusterworkflowengine
@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	openchoreov1alpha1 "github.com/openriti-platform/openriti/api/v1alpha1"
+	openritiv1alpha1 "github.com/openriti-platform/openriti/api/v1alpha1"
 	gatewayClient "github.com/openriti-platform/openriti/internal/clients/gateway"
 )
 
@@ -43,15 +43,15 @@ type Reconciler struct {
 	GatewayClient *gatewayClient.Client
 }
 
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=clusterworkflowengines,verbs=get;list;watch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=clusterworkflowengines/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=openchoreo.dev,resources=clusterworkflowplanes,verbs=get
+// +kubebuilder:rbac:groups=openriti.dev,resources=clusterworkflowengines,verbs=get;list;watch
+// +kubebuilder:rbac:groups=openriti.dev,resources=clusterworkflowengines/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=openriti.dev,resources=clusterworkflowplanes,verbs=get
 
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
 
 	// Read the CWE. It may have been deleted after the reconcile request was queued.
-	engine := &openchoreov1alpha1.ClusterWorkflowEngine{}
+	engine := &openritiv1alpha1.ClusterWorkflowEngine{}
 	if err := r.Get(ctx, req.NamespacedName, engine); err != nil {
 		if apierrors.IsNotFound(err) {
 			return ctrl.Result{}, nil
@@ -74,7 +74,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	} else {
 		// The service is hosted in the referenced workflow plane. Its plane ID and
 		// ClusterWorkflowPlane name are used to route and authorize gateway requests.
-		plane := &openchoreov1alpha1.ClusterWorkflowPlane{}
+		plane := &openritiv1alpha1.ClusterWorkflowPlane{}
 		if err := r.Get(ctx, types.NamespacedName{Name: engine.Spec.WorkflowPlaneRef.Name}, plane); err != nil {
 			reason = "WorkflowPlaneUnavailable"
 			message = fmt.Sprintf("Failed to get workflow plane %q: %v", engine.Spec.WorkflowPlaneRef.Name, err)
@@ -100,7 +100,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 // observeAdapter probes the adapter service through the Kubernetes API service
 // proxy exposed by the workflow plane's cluster agent. It first checks health,
 // then reads and validates the advertised API version and capabilities.
-func (r *Reconciler) observeAdapter(ctx context.Context, plane *openchoreov1alpha1.ClusterWorkflowPlane, engine *openchoreov1alpha1.ClusterWorkflowEngine) (metav1.ConditionStatus, string, string) {
+func (r *Reconciler) observeAdapter(ctx context.Context, plane *openritiv1alpha1.ClusterWorkflowPlane, engine *openritiv1alpha1.ClusterWorkflowEngine) (metav1.ConditionStatus, string, string) {
 	service := engine.Spec.Adapter.ServiceRef
 	// The Kubernetes service proxy routes HTTP requests to the named service and
 	// port inside the workflow plane, without requiring network access from control plane.
@@ -150,7 +150,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	// A CWE spec change triggers an immediate probe; periodic requeues handle
 	// adapter state changes that do not produce Kubernetes events.
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&openchoreov1alpha1.ClusterWorkflowEngine{}).
+		For(&openritiv1alpha1.ClusterWorkflowEngine{}).
 		Named("clusterworkflowengine").
 		Complete(r)
 }

@@ -144,7 +144,7 @@ func setWorkflowPlaneResolutionFailedCondition(workflowRun *openritiv1alpha1.Wor
 	})
 }
 
-func setWorkflowEngineResolutionFailedCondition(workflowRun *openchoreov1alpha1.WorkflowRun, err error) {
+func setWorkflowEngineResolutionFailedCondition(workflowRun *openritiv1alpha1.WorkflowRun, err error) {
 	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
 		Type:               string(ConditionWorkflowCompleted),
 		Status:             metav1.ConditionFalse,

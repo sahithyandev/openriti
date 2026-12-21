@@ -329,7 +329,7 @@ func (e *adapterHTTPError) Error() string {
 	return fmt.Sprintf("engine adapter returned HTTP %d: %s", e.statusCode, e.body)
 }
 
-func (r *Reconciler) adapterRequest(ctx context.Context, engine *openchoreodevv1alpha1.ClusterWorkflowEngine, plane *openchoreodevv1alpha1.ClusterWorkflowPlane, methodPath string, body []byte) ([]byte, error) {
+func (r *Reconciler) adapterRequest(ctx context.Context, engine *openritidevv1alpha1.ClusterWorkflowEngine, plane *openritidevv1alpha1.ClusterWorkflowPlane, methodPath string, body []byte) ([]byte, error) {
 	if r.GatewayClient == nil {
 		return nil, fmt.Errorf("cluster gateway client is not configured")
 	}
@@ -359,7 +359,7 @@ func (r *Reconciler) adapterRequest(ctx context.Context, engine *openchoreodevv1
 	return data, nil
 }
 
-func (r *Reconciler) createAdapterRun(ctx context.Context, engine *openchoreodevv1alpha1.ClusterWorkflowEngine, plane *openchoreodevv1alpha1.ClusterWorkflowPlane, run *openchoreodevv1alpha1.WorkflowRun, template map[string]any) error {
+func (r *Reconciler) createAdapterRun(ctx context.Context, engine *openritidevv1alpha1.ClusterWorkflowEngine, plane *openritidevv1alpha1.ClusterWorkflowPlane, run *openritidevv1alpha1.WorkflowRun, template map[string]any) error {
 	body, err := json.Marshal(map[string]any{"workflowRunUid": string(run.UID), "runTemplate": template})
 	if err != nil {
 		return err
@@ -377,11 +377,11 @@ func (r *Reconciler) createAdapterRun(ctx context.Context, engine *openchoreodev
 	if result.RunRef == "" {
 		return fmt.Errorf("engine adapter response has no runRef")
 	}
-	run.Status.RunReference = &openchoreodevv1alpha1.ResourceReference{APIVersion: engine.Spec.Adapter.APIVersion, Kind: "WorkflowRun", Name: result.RunRef}
+	run.Status.RunReference = &openritidevv1alpha1.ResourceReference{APIVersion: engine.Spec.Adapter.APIVersion, Kind: "WorkflowRun", Name: result.RunRef}
 	return nil
 }
 
-func (r *Reconciler) getAdapterRun(ctx context.Context, engine *openchoreodevv1alpha1.ClusterWorkflowEngine, plane *openchoreodevv1alpha1.ClusterWorkflowPlane, runRef string) (*adapterRunStatus, error) {
+func (r *Reconciler) getAdapterRun(ctx context.Context, engine *openritidevv1alpha1.ClusterWorkflowEngine, plane *openritidevv1alpha1.ClusterWorkflowPlane, runRef string) (*adapterRunStatus, error) {
 	data, err := r.adapterRequest(ctx, engine, plane, "/workflow-runs/"+url.PathEscape(runRef), nil)
 	if err != nil {
 		return nil, err
@@ -391,14 +391,14 @@ func (r *Reconciler) getAdapterRun(ctx context.Context, engine *openchoreodevv1a
 	return &status, err
 }
 
-func syncAdapterRunStatus(run *openchoreodevv1alpha1.WorkflowRun, status *adapterRunStatus) ctrl.Result {
-	run.Status.Tasks = make([]openchoreodevv1alpha1.WorkflowTask, 0, len(status.Tasks))
+func syncAdapterRunStatus(run *openritidevv1alpha1.WorkflowRun, status *adapterRunStatus) ctrl.Result {
+	run.Status.Tasks = make([]openritidevv1alpha1.WorkflowTask, 0, len(status.Tasks))
 	for _, task := range status.Tasks {
 		phase := task.State
 		if phase == "Cancelled" {
 			phase = "Failed"
 		}
-		run.Status.Tasks = append(run.Status.Tasks, openchoreodevv1alpha1.WorkflowTask{
+		run.Status.Tasks = append(run.Status.Tasks, openritidevv1alpha1.WorkflowTask{
 			Name: task.Name, Phase: phase, Message: task.Message,
 			StartedAt: task.StartedAt, CompletedAt: task.CompletedAt,
 		})
