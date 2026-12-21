@@ -30,7 +30,6 @@ import (
 	kubernetesClient "github.com/openriti-platform/openriti/internal/clients/kubernetes"
 	"github.com/openriti-platform/openriti/internal/cmdutil"
 	"github.com/openriti-platform/openriti/internal/controller"
-	argoproj "github.com/openriti-platform/openriti/internal/dataplane/kubernetes/types/argoproj.io/workflow/v1alpha1"
 	workflowpipeline "github.com/openriti-platform/openriti/internal/pipeline/workflow"
 	"github.com/openriti-platform/openriti/internal/template"
 )
@@ -478,7 +477,7 @@ func (r *Reconciler) ensureRunResource(
 
 func (r *Reconciler) syncWorkflowRunStatus(
 	workflowRun *openritidevv1alpha1.WorkflowRun,
-	runResource *argoproj.Workflow,
+	runResource *unstructured.Unstructured,
 ) ctrl.Result {
 	rawRunResource, err := runtime.DefaultUnstructuredConverter.ToUnstructured(runResource)
 	if err != nil {

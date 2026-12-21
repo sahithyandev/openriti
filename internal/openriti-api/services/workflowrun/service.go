@@ -31,7 +31,6 @@ import (
 	gatewayClient "github.com/openriti-platform/openriti/internal/clients/gateway"
 	kubernetesClient "github.com/openriti-platform/openriti/internal/clients/kubernetes"
 	"github.com/openriti-platform/openriti/internal/controller"
-	argoproj "github.com/openriti-platform/openriti/internal/dataplane/kubernetes/types/argoproj.io/workflow/v1alpha1"
 	openritilabels "github.com/openriti-platform/openriti/internal/labels"
 	"github.com/openriti-platform/openriti/internal/openriti-api/models"
 	"github.com/openriti-platform/openriti/internal/openriti-api/services"
