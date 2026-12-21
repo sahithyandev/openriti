@@ -1,7 +1,6 @@
-# OpenChoreo Argo Module Helm Chart
+# OpenRiti Argo Module Helm Chart
 
-This chart is a scaffold for the Argo workflow engine module described in
-[`workflow-engines-proposal.md`](../../../workflow-engines-proposal.md). It captures
+This chart is a scaffold for the Argo workflow engine module. It captures
 the module's Kubernetes resources and configuration shape; it does not include a
 working adapter implementation.
 
