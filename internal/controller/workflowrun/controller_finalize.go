@@ -78,25 +78,27 @@ func (r *Reconciler) finalize(ctx context.Context, cwRun *openritidevv1alpha1.Wo
 	if err := r.Get(ctx, types.NamespacedName{Name: engine.Spec.WorkflowPlaneRef.Name}, enginePlane); err != nil {
 		return ctrl.Result{Requeue: true}, err
 	}
+	engineType := effectiveWorkflowEngineType(engine.Spec.Type)
 
-	// Get workflow plane client (supports both WorkflowPlane and ClusterWorkflowPlane)
-	workflowPlaneResult, err := controller.GetWorkflowPlaneFromRef(ctx, r.Client, cwRun.Namespace, workflowPlaneRef)
-	if err != nil {
-		// If workflow plane doesn't exist, we can't clean up - remove finalizer anyway
-		if errors.IsNotFound(err) {
-			logger.Info("WorkflowPlane not found, removing finalizer without cleanup", "error", err)
-			return r.removeFinalizer(ctx, cwRun)
+	var wpClient client.Client
+	if engineType == "Internal" {
+		// Internal runs own Kubernetes resources in their workflow plane.
+		workflowPlaneResult, err := controller.GetWorkflowPlaneFromRef(ctx, r.Client, cwRun.Namespace, workflowPlaneRef)
+		if err != nil {
+			if errors.IsNotFound(err) {
+				logger.Info("WorkflowPlane not found, removing finalizer without cleanup", "error", err)
+				return r.removeFinalizer(ctx, cwRun)
+			}
+			return ctrl.Result{Requeue: true}, err
 		}
-		return ctrl.Result{Requeue: true}, err
-	}
-
-	wpClient, err := r.getWorkflowPlaneClient(workflowPlaneResult)
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to get workflow plane client: %w", err)
+		wpClient, err = r.getWorkflowPlaneClient(workflowPlaneResult)
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to get workflow plane client: %w", err)
+		}
 	}
 
 	// Delete additional resources from status.Resources
-	if cwRun.Status.Resources != nil {
+	if engineType == "Internal" && cwRun.Status.Resources != nil {
 		for _, res := range *cwRun.Status.Resources {
 			if err := r.deleteResource(ctx, wpClient, res); err != nil {
 				if !errors.IsNotFound(err) {
@@ -108,19 +110,13 @@ func (r *Reconciler) finalize(ctx context.Context, cwRun *openritidevv1alpha1.Wo
 		}
 	}
 
-	// Delete the run resource from status.RunReference
+	// The adapter owns the engine-native run represented by RunReference and
+	// deletes it through its API. Core only deletes supporting resources that it
+	// created separately and recorded in status.Resources.
 	if cwRun.Status.RunReference != nil && cwRun.Status.RunReference.Name != "" {
 		if _, err := r.adapterRequest(ctx, engine, enginePlane, "/workflow-runs/"+cwRun.Status.RunReference.Name, nil); err != nil {
 			if !errors.IsNotFound(err) {
 				logger.Error(err, "failed to delete run through workflow engine adapter", "runRef", cwRun.Status.RunReference.Name)
-				return ctrl.Result{Requeue: true}, nil
-			}
-		}
-		if err := r.deleteResource(ctx, wpClient, *cwRun.Status.RunReference); err != nil {
-			if !errors.IsNotFound(err) {
-				logger.Error(err, "failed to delete run resource",
-					"name", cwRun.Status.RunReference.Name,
-					"namespace", cwRun.Status.RunReference.Namespace)
 				return ctrl.Result{Requeue: true}, nil
 			}
 		}

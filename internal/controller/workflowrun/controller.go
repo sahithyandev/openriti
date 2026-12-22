@@ -206,12 +206,19 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
 
-	wpClient, err := r.getWorkflowPlaneClient(workflowPlaneResult)
-	if err != nil {
-		logger.Error(err, "failed to get workflow plane client",
-			"workflowplane", workflowPlaneResult.GetName(),
-			"workflowrun", workflowRun.Name)
-		return ctrl.Result{Requeue: true}, nil
+	// External engines execute runs in their own system. They still use the
+	// configured engine adapter service, but do not need a Kubernetes client for
+	// applying a run resource or provisioning its service account.
+	engineType := effectiveWorkflowEngineType(engine.Spec.Type)
+	var wpClient client.Client
+	if engineType == "Internal" {
+		wpClient, err = r.getWorkflowPlaneClient(workflowPlaneResult)
+		if err != nil {
+			logger.Error(err, "failed to get workflow plane client",
+				"workflowplane", workflowPlaneResult.GetName(),
+				"workflowrun", workflowRun.Name)
+			return ctrl.Result{Requeue: true}, nil
+		}
 	}
 
 	// Sync existing workflow run status
@@ -280,21 +287,23 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 		return renderFailureResult(workflowRun, err), nil
 	}
 
-	serviceAccountName, err := extractServiceAccountName(output.Resource)
-	if err != nil {
-		logger.Error(err, "failed to extract service account name from rendered resource",
-			"workflowrun", workflowRun.Name)
-		return ctrl.Result{Requeue: true}, nil
-	}
-	runNamespace, err := extractRunResourceNamespace(output.Resource)
-	if err != nil {
-		logger.Error(err, "failed to get namespace from rendered resource",
-			"workflowrun", workflowRun.Name)
-		return ctrl.Result{Requeue: true}, nil
-	}
-	if err := r.ensurePrerequisites(ctx, workflowRun.Namespace, runNamespace, serviceAccountName, wpClient); err != nil {
-		logger.Error(err, "failed to ensure workflow run prerequisites", "workflowrun", workflowRun.Name)
-		return ctrl.Result{Requeue: true}, nil
+	if engineType == "Internal" {
+		serviceAccountName, err := extractServiceAccountName(output.Resource)
+		if err != nil {
+			logger.Error(err, "failed to extract service account name from rendered resource",
+				"workflowrun", workflowRun.Name)
+			return ctrl.Result{Requeue: true}, nil
+		}
+		runNamespace, err := extractRunResourceNamespace(output.Resource)
+		if err != nil {
+			logger.Error(err, "failed to get namespace from rendered resource",
+				"workflowrun", workflowRun.Name)
+			return ctrl.Result{Requeue: true}, nil
+		}
+		if err := r.ensurePrerequisites(ctx, workflowRun.Namespace, runNamespace, serviceAccountName, wpClient); err != nil {
+			logger.Error(err, "failed to ensure workflow run prerequisites", "workflowrun", workflowRun.Name)
+			return ctrl.Result{Requeue: true}, nil
+		}
 	}
 	// Validate the engine-native template before creating any engine resources.
 	validationBody, err := json.Marshal(map[string]any{"workflowRunUid": string(workflowRun.UID), "runSpec": output.Resource})
@@ -307,12 +316,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 		return ctrl.Result{}, nil
 	}
 
-	resources, err := r.applyRenderedResources(ctx, workflowRun, output.Resources, wpClient)
-	if err != nil {
-		logger.Error(err, "failed to apply rendered resources", "workflowrun", workflowRun.Name)
-		return ctrl.Result{Requeue: true}, nil
+	if engineType == "Internal" {
+		resources, err := r.applyRenderedResources(ctx, workflowRun, output.Resources, wpClient)
+		if err != nil {
+			logger.Error(err, "failed to apply rendered resources", "workflowrun", workflowRun.Name)
+			return ctrl.Result{Requeue: true}, nil
+		}
+		workflowRun.Status.Resources = resources
 	}
-	workflowRun.Status.Resources = resources
 	if err := r.createAdapterRun(ctx, engine, enginePlane, workflowRun, output.Resource); err != nil {
 		logger.Error(err, "failed to create workflow run through engine adapter", "engine", engine.Name)
 		var adapterErr *adapterHTTPError
@@ -343,6 +354,15 @@ type adapterRunStatus struct {
 type adapterHTTPError struct {
 	statusCode int
 	body       string
+}
+
+// effectiveWorkflowEngineType applies the API default for objects created
+// without defaulting enabled (for example, in unit tests or during migration).
+func effectiveWorkflowEngineType(engineType string) string {
+	if engineType == "" {
+		return "Internal"
+	}
+	return engineType
 }
 
 func (e *adapterHTTPError) Error() string {

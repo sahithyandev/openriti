@@ -50,6 +50,7 @@ type ClusterWorkflowEngineSpec struct {
 
 	// Type identifies whether the engine runs inside Kubernetes or is external.
 	// +kubebuilder:validation:Enum=Internal;External
+	// +kubebuilder:default=Internal
 	// +kubebuilder:validation:Required
 	Type string `json:"type"`
 
