@@ -44,17 +44,16 @@ func testPipelineRun() map[string]any {
 	}
 }
 
-func TestTektonPrepareRequiresPipelineRunAndAppliesParameters(t *testing.T) {
+func TestTektonPrepareRequiresPipelineRunAndPreservesRenderedParameters(t *testing.T) {
 	backend := newTestTektonBackend()
-	obj, namespace, err := backend.prepare(RunInput{RunSpec: testPipelineRun(), Parameters: map[string]string{"revision": "abc123", "image": "example/image:tag"}})
+	obj, namespace, err := backend.prepare(RunInput{RunSpec: testPipelineRun()})
 	require.NoError(t, err)
 	require.Equal(t, "builds", namespace)
 	params, found, err := unstructured.NestedSlice(obj.Object, "spec", "params")
 	require.NoError(t, err)
 	require.True(t, found)
-	require.Equal(t, "abc123", params[0].(map[string]any)["value"])
+	require.Equal(t, "main", params[0].(map[string]any)["value"])
 	require.Equal(t, "[]", params[1].(map[string]any)["value"])
-	require.Equal(t, "image", params[2].(map[string]any)["name"])
 
 	_, _, err = backend.prepare(RunInput{RunSpec: map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Workflow"}})
 	require.ErrorIs(t, err, ErrInvalid)
@@ -73,7 +72,8 @@ func TestTektonCreateIsIdempotentAndRejectsDifferentContent(t *testing.T) {
 	require.True(t, existed)
 	require.Equal(t, first.RunRef, second.RunRef)
 
-	input.Parameters = map[string]string{"revision": "different"}
+	input.RunSpec = testPipelineRun()
+	input.RunSpec["metadata"] = map[string]any{"name": "different"}
 	_, _, err = backend.Create(context.Background(), input)
 	require.ErrorIs(t, err, ErrConflict)
 }

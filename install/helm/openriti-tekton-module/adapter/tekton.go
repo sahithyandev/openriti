@@ -85,24 +85,6 @@ func (b *TektonBackend) prepare(input RunInput) (*unstructured.Unstructured, str
 		param["value"] = string(encoded)
 		params[i] = param
 	}
-	for key, value := range input.Parameters {
-		if strings.TrimSpace(key) == "" {
-			return nil, "", fmt.Errorf("%w: parameter names must not be empty", ErrInvalid)
-		}
-		found := false
-		for i, raw := range params {
-			p, ok := raw.(map[string]any)
-			if ok && p["name"] == key {
-				p["value"] = value
-				params[i] = p
-				found = true
-				break
-			}
-		}
-		if !found {
-			params = append(params, map[string]any{"name": key, "value": value})
-		}
-	}
 	if len(params) > 0 {
 		_ = unstructured.SetNestedSlice(obj.Object, params, "spec", "params")
 	}
@@ -140,10 +122,7 @@ func (b *TektonBackend) Create(ctx context.Context, input RunInput) (CreateRunRe
 		annotations = map[string]string{}
 	}
 	annotations[tektonUIDAnnotation] = input.WorkflowRunUID
-	payload, _ := json.Marshal(struct {
-		Template   map[string]any    `json:"template"`
-		Parameters map[string]string `json:"parameters"`
-	}{input.RunSpec, input.Parameters})
+	payload, _ := json.Marshal(input.RunSpec)
 	digest := sha256.Sum256(payload)
 	annotations[tektonHashAnnotation] = hex.EncodeToString(digest[:])
 	obj.SetAnnotations(annotations)

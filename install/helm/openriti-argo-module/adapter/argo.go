@@ -81,13 +81,6 @@ func (b *ArgoBackend) workflow(input RunInput) (*argoworkflow.Workflow, error) {
 	if err := json.Unmarshal(raw, workflow); err != nil {
 		return nil, fmt.Errorf("%w: decode Argo Workflow: %v", ErrInvalid, err)
 	}
-	for key, value := range input.Parameters {
-		if strings.TrimSpace(key) == "" {
-			return nil, fmt.Errorf("%w: parameter names must not be empty", ErrInvalid)
-		}
-		setWorkflowParameter(workflow, key, value)
-		setNativeWorkflowParameter(input.RunSpec, key, value)
-	}
 	return workflow, nil
 }
 
@@ -132,34 +125,6 @@ func normalizeArgoParameterValues(value any) error {
 	return nil
 }
 
-func setWorkflowParameter(workflow *argoworkflow.Workflow, name, value string) {
-	for i := range workflow.Spec.Arguments.Parameters {
-		if workflow.Spec.Arguments.Parameters[i].Name == name {
-			parameterValue := argoworkflow.AnyString(value)
-			workflow.Spec.Arguments.Parameters[i].Value = &parameterValue
-			return
-		}
-	}
-	parameterValue := argoworkflow.AnyString(value)
-	workflow.Spec.Arguments.Parameters = append(workflow.Spec.Arguments.Parameters, argoworkflow.Parameter{Name: name, Value: &parameterValue})
-}
-
-func setNativeWorkflowParameter(workflow map[string]any, name, value string) {
-	params, _, _ := unstructured.NestedSlice(workflow, "spec", "arguments", "parameters")
-	for i, raw := range params {
-		param, ok := raw.(map[string]any)
-		if !ok || param["name"] != name {
-			continue
-		}
-		param["value"] = value
-		params[i] = param
-		_ = unstructured.SetNestedSlice(workflow, params, "spec", "arguments", "parameters")
-		return
-	}
-	params = append(params, map[string]any{"name": name, "value": value})
-	_ = unstructured.SetNestedSlice(workflow, params, "spec", "arguments", "parameters")
-}
-
 func (b *ArgoBackend) Create(ctx context.Context, input RunInput) (CreateRunResponse, bool, error) {
 	workflow, err := b.workflow(input)
 	if err != nil {
@@ -180,10 +145,7 @@ func (b *ArgoBackend) Create(ctx context.Context, input RunInput) (CreateRunResp
 		annotations = map[string]string{}
 	}
 	annotations[workflowRunUIDAnnotation] = uid
-	payload, _ := json.Marshal(struct {
-		Template   map[string]any    `json:"template"`
-		Parameters map[string]string `json:"parameters"`
-	}{input.RunSpec, input.Parameters})
+	payload, _ := json.Marshal(input.RunSpec)
 	digest := sha256.Sum256(payload)
 	annotations[workflowContentAnnotation] = hex.EncodeToString(digest[:])
 	workflow.SetAnnotations(annotations)

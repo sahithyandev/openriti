@@ -220,9 +220,8 @@ var (
 )
 
 type RunInput struct {
-	WorkflowRunUID string            `json:"workflowRunUid,omitempty"`
-	RunSpec    map[string]any    `json:"runSpec"`
-	Parameters     map[string]string `json:"parameters,omitempty"`
+	WorkflowRunUID string         `json:"workflowRunUid,omitempty"`
+	RunSpec        map[string]any `json:"runSpec"`
 }
 type CreateRunResponse struct {
 	RunRef    string    `json:"runRef"`

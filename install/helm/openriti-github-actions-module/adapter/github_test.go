@@ -39,7 +39,7 @@ func testBackend(t *testing.T, handler http.Handler) *GitHubBackend {
 }
 
 func validInput() RunInput {
-	return RunInput{WorkflowRunUID: "run-uid-1", RunSpec: map[string]any{"owner": "acme", "repository": "service", "workflow": "build.yml", "ref": "main", "inputs": map[string]any{"imageTag": "stable"}}, Parameters: map[string]string{"imageTag": "release"}}
+	return RunInput{WorkflowRunUID: "run-uid-1", RunSpec: map[string]any{"owner": "acme", "repository": "service", "workflow": "build.yml", "ref": "main", "inputs": map[string]any{"imageTag": "release"}}}
 }
 
 func TestCreateIsIdempotentAndRejectsChangedContent(t *testing.T) {
@@ -85,7 +85,7 @@ jobs: {}`
 				t.Error(err)
 			}
 			if request.Inputs["imageTag"] != "release" {
-				t.Errorf("parameters did not override template input: %#v", request.Inputs)
+				t.Errorf("rendered runSpec input was not used: %#v", request.Inputs)
 			}
 			displayTitle = runName(request.Inputs[uidInput], request.Inputs[hashInput])
 			created = true
@@ -114,7 +114,7 @@ jobs: {}`
 		t.Fatalf("retry did not resolve the same run: %#v %#v", first, second)
 	}
 	changed := validInput()
-	changed.Parameters["imageTag"] = "different"
+	changed.RunSpec["inputs"] = map[string]any{"imageTag": "different"}
 	if _, _, err := backend.Create(context.Background(), changed); err != ErrConflict {
 		t.Fatalf("changed content error=%v, want ErrConflict", err)
 	}

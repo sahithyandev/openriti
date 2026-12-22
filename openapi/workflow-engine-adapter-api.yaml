@@ -163,10 +163,6 @@ components:
       properties:
         workflowRunUid: { type: string, minLength: 1 }
         runSpec: { type: object, description: Native Argo Workflow object (apiVersion argoproj.io/v1alpha1, kind Workflow) }
-        parameters:
-          type: object
-          additionalProperties: { type: string }
-          description: Values override or add entries in spec.arguments.parameters by name.
     CreateRunResponse:
       type: object
       required: [runRef, state, createdAt]

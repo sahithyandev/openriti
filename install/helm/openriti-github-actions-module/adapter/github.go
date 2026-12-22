@@ -384,7 +384,7 @@ func (b *GitHubBackend) prepare(input RunInput) (runSpec, map[string]string, str
 	if !validGitHubSegment(t.Owner) || !validGitHubSegment(t.Repository) || !validWorkflowPath(t.Workflow) {
 		return t, nil, "", fmt.Errorf("%w: GitHub owner, repository, or workflow contains invalid path characters", ErrInvalid)
 	}
-	inputs := make(map[string]string, len(t.Inputs)+len(input.Parameters)+2)
+	inputs := make(map[string]string, len(t.Inputs)+2)
 	for key, value := range t.Inputs {
 		if key == uidInput || key == hashInput {
 			return t, nil, "", fmt.Errorf("%w: runSpec.inputs.%s is reserved", ErrInvalid, key)
@@ -401,16 +401,7 @@ func (b *GitHubBackend) prepare(input RunInput) (runSpec, map[string]string, str
 			inputs[key] = v
 		}
 	}
-	for key, value := range input.Parameters {
-		if strings.TrimSpace(key) == "" || key == uidInput || key == hashInput {
-			return t, nil, "", fmt.Errorf("%w: parameter name is empty or reserved", ErrInvalid)
-		}
-		inputs[key] = value
-	}
-	canonical, err := json.Marshal(struct {
-		Template   map[string]any    `json:"runSpec"`
-		Parameters map[string]string `json:"parameters,omitempty"`
-	}{input.RunSpec, input.Parameters})
+	canonical, err := json.Marshal(input.RunSpec)
 	if err != nil {
 		return t, nil, "", fmt.Errorf("%w: encode run content", ErrInvalid)
 	}
