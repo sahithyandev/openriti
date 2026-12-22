@@ -172,13 +172,36 @@ func (s *workflowRunServiceWithAuthz) DeleteWorkflowRun(ctx context.Context, nam
 	return s.internal.DeleteWorkflowRun(ctx, namespaceName, runName)
 }
 
-func (s *workflowRunServiceWithAuthz) GetWorkflowRunLogs(ctx context.Context, namespaceName, runName, taskName string, sinceSeconds *int64) ([]models.WorkflowRunLogEntry, error) {
+func (s *workflowRunServiceWithAuthz) CancelWorkflowRun(ctx context.Context, namespaceName, runName string) (bool, error) {
+	wr, err := s.internal.GetWorkflowRun(ctx, namespaceName, runName)
+	if err != nil {
+		return false, err
+	}
+	if err := s.authz.Check(ctx, services.CheckRequest{
+		Action: authz.ActionUpdateWorkflowRun, ResourceType: resourceTypeWorkflowRun, ResourceID: runName,
+		Hierarchy: constructHierarchyForAuthzCheck(namespaceName, wr.Labels),
+		Context:   authz.Context{Resource: authz.ResourceAttribute{Workflow: formatWorkflowAttr(namespaceName, wr.Spec.Workflow.Kind, wr.Spec.Workflow.Name), ReleaseLine: wr.Labels[openritilabels.LabelKeyReleaseLine]}},
+	}); err != nil {
+		return false, err
+	}
+	return s.internal.CancelWorkflowRun(ctx, namespaceName, runName)
+}
+
+func (s *workflowRunServiceWithAuthz) GetWorkflowRunLogs(ctx context.Context, namespaceName, runName, taskName string, sinceSeconds *int64, options ...models.WorkflowRunQueryOptions) ([]models.WorkflowRunLogEntry, error) {
 	params := map[string]any{}
 	if taskName != "" {
 		params["task"] = taskName
 	}
 	if sinceSeconds != nil {
 		params["sinceSeconds"] = *sinceSeconds
+	}
+	if len(options) > 0 {
+		if options[0].Limit > 0 {
+			params["limit"] = options[0].Limit
+		}
+		if options[0].ContinuationToken != "" {
+			params["continuationToken"] = options[0].ContinuationToken
+		}
 	}
 	audit.SetRequest(ctx, params)
 
@@ -210,7 +233,7 @@ func (s *workflowRunServiceWithAuthz) GetWorkflowRunLogs(ctx context.Context, na
 	}); err != nil {
 		return nil, err
 	}
-	entries, err := s.internal.GetWorkflowRunLogs(ctx, namespaceName, runName, taskName, sinceSeconds)
+	entries, err := s.internal.GetWorkflowRunLogs(ctx, namespaceName, runName, taskName, sinceSeconds, options...)
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +241,7 @@ func (s *workflowRunServiceWithAuthz) GetWorkflowRunLogs(ctx context.Context, na
 	return entries, nil
 }
 
-func (s *workflowRunServiceWithAuthz) GetWorkflowRunEvents(ctx context.Context, namespaceName, runName, taskName string) ([]models.WorkflowRunEventEntry, error) {
+func (s *workflowRunServiceWithAuthz) GetWorkflowRunEvents(ctx context.Context, namespaceName, runName, taskName string, options ...models.WorkflowRunQueryOptions) ([]models.WorkflowRunEventEntry, error) {
 	wr, err := s.internal.GetWorkflowRun(ctx, namespaceName, runName)
 	if err != nil {
 		return nil, err
@@ -246,7 +269,7 @@ func (s *workflowRunServiceWithAuthz) GetWorkflowRunEvents(ctx context.Context, 
 	}); err != nil {
 		return nil, err
 	}
-	return s.internal.GetWorkflowRunEvents(ctx, namespaceName, runName, taskName)
+	return s.internal.GetWorkflowRunEvents(ctx, namespaceName, runName, taskName, options...)
 }
 
 func (s *workflowRunServiceWithAuthz) GetWorkflowRunStatus(ctx context.Context, namespaceName, runName string) (*models.WorkflowRunStatusResponse, error) {

@@ -599,6 +599,13 @@ type WorkflowStepStatus struct {
 type WorkflowRunLogEntry struct {
 	Timestamp string `json:"timestamp,omitempty"`
 	Log       string `json:"log"`
+	TaskName  string `json:"taskName,omitempty"`
+	Stream    string `json:"stream,omitempty"`
+}
+
+type WorkflowRunQueryOptions struct {
+	Limit             int
+	ContinuationToken string
 }
 
 // WorkflowRunEventEntry represents an event entry for workflow run events

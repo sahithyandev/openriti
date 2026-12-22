@@ -18,8 +18,9 @@ type Service interface {
 	ListWorkflowRuns(ctx context.Context, namespaceName, projectName, componentName, workflowName string, opts services.ListOptions) (*services.ListResult[openritiv1alpha1.WorkflowRun], error)
 	GetWorkflowRun(ctx context.Context, namespaceName, runName string) (*openritiv1alpha1.WorkflowRun, error)
 	GetWorkflowRunStatus(ctx context.Context, namespaceName, runName string) (*models.WorkflowRunStatusResponse, error)
-	GetWorkflowRunLogs(ctx context.Context, namespaceName, runName, taskName string, sinceSeconds *int64) ([]models.WorkflowRunLogEntry, error)
-	GetWorkflowRunEvents(ctx context.Context, namespaceName, runName, taskName string) ([]models.WorkflowRunEventEntry, error)
+	GetWorkflowRunLogs(ctx context.Context, namespaceName, runName, taskName string, sinceSeconds *int64, query ...models.WorkflowRunQueryOptions) ([]models.WorkflowRunLogEntry, error)
+	GetWorkflowRunEvents(ctx context.Context, namespaceName, runName, taskName string, query ...models.WorkflowRunQueryOptions) ([]models.WorkflowRunEventEntry, error)
+	CancelWorkflowRun(ctx context.Context, namespaceName, runName string) (bool, error)
 	DeleteWorkflowRun(ctx context.Context, namespaceName, runName string) error
 	// TriggerWorkflow creates a WorkflowRun from a component's workflow configuration.
 	// The authorized version is used by API handlers; the unauthz version is used by webhook processing.

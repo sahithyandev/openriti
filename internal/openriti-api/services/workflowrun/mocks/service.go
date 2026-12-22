@@ -18,6 +18,20 @@ type MockService struct {
 	mock.Mock
 }
 
+func (_m *MockService) CancelWorkflowRun(ctx context.Context, namespaceName string, runName string) (bool, error) {
+	ret := _m.Called(ctx, namespaceName, runName)
+	var terminal bool
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (bool, error)); ok {
+		return rf(ctx, namespaceName, runName)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) bool); ok {
+		terminal = rf(ctx, namespaceName, runName)
+	} else {
+		terminal = ret.Bool(0)
+	}
+	return terminal, ret.Error(1)
+}
+
 type MockService_Expecter struct {
 	mock *mock.Mock
 }
@@ -195,8 +209,12 @@ func (_c *MockService_GetWorkflowRun_Call) RunAndReturn(run func(context.Context
 }
 
 // GetWorkflowRunEvents provides a mock function with given fields: ctx, namespaceName, runName, taskName
-func (_m *MockService) GetWorkflowRunEvents(ctx context.Context, namespaceName string, runName string, taskName string) ([]models.WorkflowRunEventEntry, error) {
-	ret := _m.Called(ctx, namespaceName, runName, taskName)
+func (_m *MockService) GetWorkflowRunEvents(ctx context.Context, namespaceName string, runName string, taskName string, options ...models.WorkflowRunQueryOptions) ([]models.WorkflowRunEventEntry, error) {
+	args := []interface{}{ctx, namespaceName, runName, taskName}
+	if len(options) > 0 {
+		args = append(args, options[0])
+	}
+	ret := _m.Called(args...)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetWorkflowRunEvents")
@@ -256,8 +274,12 @@ func (_c *MockService_GetWorkflowRunEvents_Call) RunAndReturn(run func(context.C
 }
 
 // GetWorkflowRunLogs provides a mock function with given fields: ctx, namespaceName, runName, taskName, sinceSeconds
-func (_m *MockService) GetWorkflowRunLogs(ctx context.Context, namespaceName string, runName string, taskName string, sinceSeconds *int64) ([]models.WorkflowRunLogEntry, error) {
-	ret := _m.Called(ctx, namespaceName, runName, taskName, sinceSeconds)
+func (_m *MockService) GetWorkflowRunLogs(ctx context.Context, namespaceName string, runName string, taskName string, sinceSeconds *int64, options ...models.WorkflowRunQueryOptions) ([]models.WorkflowRunLogEntry, error) {
+	args := []interface{}{ctx, namespaceName, runName, taskName, sinceSeconds}
+	if len(options) > 0 {
+		args = append(args, options[0])
+	}
+	ret := _m.Called(args...)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetWorkflowRunLogs")

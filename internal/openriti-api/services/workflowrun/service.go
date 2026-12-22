@@ -326,7 +326,7 @@ func (s *workflowRunService) DeleteWorkflowRun(ctx context.Context, namespaceNam
 }
 
 // GetWorkflowRunLogs retrieves logs from a workflow run.
-func (s *workflowRunService) GetWorkflowRunLogs(ctx context.Context, namespaceName, runName, taskName string, sinceSeconds *int64) ([]models.WorkflowRunLogEntry, error) {
+func (s *workflowRunService) GetWorkflowRunLogs(ctx context.Context, namespaceName, runName, taskName string, sinceSeconds *int64, options ...models.WorkflowRunQueryOptions) ([]models.WorkflowRunLogEntry, error) {
 	logger := s.logger.With("namespace", namespaceName, "run", runName, "task", taskName, "sinceSeconds", sinceSeconds)
 	logger.Debug("Getting workflow run logs")
 
@@ -345,7 +345,7 @@ func (s *workflowRunService) GetWorkflowRunLogs(ctx context.Context, namespaceNa
 	}
 
 	// Check if RunReference exists
-	if workflowRun.Status.RunReference == nil || workflowRun.Status.RunReference.Name == "" || workflowRun.Status.RunReference.Namespace == "" {
+	if workflowRun.Status.RunReference == nil || workflowRun.Status.RunReference.Name == "" {
 		logger.Error("Workflow run reference not found", "run", runName)
 		return nil, fmt.Errorf("%w: %s", ErrWorkflowRunReferenceNotFound, runName)
 	}
@@ -357,12 +357,20 @@ func (s *workflowRunService) GetWorkflowRunLogs(ctx context.Context, namespaceNa
 		return nil, fmt.Errorf("failed to resolve workflow plane ref: %w", err)
 	}
 
-	return s.queryWorkflowEngineLogs(ctx, namespaceName, workflowRun, workflowPlaneRef, taskName, sinceSeconds)
+	return s.queryWorkflowEngineLogs(ctx, namespaceName, workflowRun, workflowPlaneRef, taskName, sinceSeconds, options...)
 }
 
 // queryWorkflowEngineLogs delegates log retrieval to the adapter selected by the Workflow.
-func (s *workflowRunService) queryWorkflowEngineLogs(ctx context.Context, namespaceName string, run *openritiv1alpha1.WorkflowRun, planeRef *openritiv1alpha1.WorkflowPlaneRef, taskName string, sinceSeconds *int64) ([]models.WorkflowRunLogEntry, error) {
+func (s *workflowRunService) queryWorkflowEngineLogs(ctx context.Context, namespaceName string, run *openritiv1alpha1.WorkflowRun, planeRef *openritiv1alpha1.WorkflowPlaneRef, taskName string, sinceSeconds *int64, options ...models.WorkflowRunQueryOptions) ([]models.WorkflowRunLogEntry, error) {
 	query := map[string]any{"taskName": taskName}
+	if len(options) > 0 {
+		if options[0].Limit > 0 {
+			query["limit"] = options[0].Limit
+		}
+		if options[0].ContinuationToken != "" {
+			query["continuationToken"] = options[0].ContinuationToken
+		}
+	}
 	if sinceSeconds != nil {
 		since := time.Now().Add(-time.Duration(*sinceSeconds) * time.Second).UTC()
 		query["sinceTime"] = since.Format(time.RFC3339Nano)
@@ -373,7 +381,12 @@ func (s *workflowRunService) queryWorkflowEngineLogs(ctx context.Context, namesp
 	}
 	result := make([]models.WorkflowRunLogEntry, 0, len(entries))
 	for _, entry := range entries {
-		result = append(result, models.WorkflowRunLogEntry{Timestamp: stringValue(entry["timestamp"]), Log: stringValue(entry["log"])})
+		result = append(result, models.WorkflowRunLogEntry{
+			Timestamp: stringValue(entry["timestamp"]),
+			Log:       stringValue(entry["message"]),
+			TaskName:  stringValue(entry["taskName"]),
+			Stream:    stringValue(entry["stream"]),
+		})
 	}
 	return result, nil
 }
@@ -407,17 +420,26 @@ func (s *workflowRunService) queryWorkflowEngine(ctx context.Context, namespaceN
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve workflow plane: %w", err)
 	}
+	if err := s.requireWorkflowEngineCapability(ctx, engine, plane, operation); err != nil {
+		return nil, err
+	}
 	body, err := json.Marshal(query)
 	if err != nil {
 		return nil, err
 	}
 	svc := engine.Spec.Adapter.ServiceRef
 	path := fmt.Sprintf("api/v1/namespaces/%s/services/http:%s:%d/proxy/api/%s/workflow-runs/%s/%s/query", url.PathEscape(svc.Namespace), url.PathEscape(svc.Name), svc.Port, url.PathEscape(engine.Spec.Adapter.APIVersion), url.PathEscape(run.Status.RunReference.Name), operation)
-	planeID := plane.ClusterWorkflowPlane.Spec.PlaneID
+	planeID, planeScope := "", "_cluster"
+	if plane.ClusterWorkflowPlane != nil {
+		planeID = plane.ClusterWorkflowPlane.Spec.PlaneID
+	}
+	if plane.WorkflowPlane != nil {
+		planeID, planeScope = plane.WorkflowPlane.Spec.PlaneID, plane.WorkflowPlane.Namespace
+	}
 	if planeID == "" {
 		planeID = plane.GetName()
 	}
-	resp, err := s.gwClient.PostK8sRequest(ctx, "workflowplane", planeID, "_cluster", plane.GetName(), path, body)
+	resp, err := s.gwClient.PostK8sRequest(ctx, "workflowplane", planeID, planeScope, plane.GetName(), path, body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query workflow engine adapter: %w", err)
 	}
@@ -436,6 +458,46 @@ func (s *workflowRunService) queryWorkflowEngine(ctx context.Context, namespaceN
 		return nil, fmt.Errorf("failed to decode workflow engine adapter response: %w", err)
 	}
 	return response.Entries, nil
+}
+
+// requireWorkflowEngineCapability checks the adapter's live capability contract so
+// namespaced engines (which do not have the cluster-engine observer) are handled too.
+func (s *workflowRunService) requireWorkflowEngineCapability(ctx context.Context, engine *openritiv1alpha1.ClusterWorkflowEngine, plane *controller.WorkflowPlaneResult, capability string) error {
+	if s.gwClient == nil {
+		return fmt.Errorf("gateway client is not configured")
+	}
+	service := engine.Spec.Adapter.ServiceRef
+	path := fmt.Sprintf("api/v1/namespaces/%s/services/http:%s:%d/proxy/api/%s/capabilities", url.PathEscape(service.Namespace), url.PathEscape(service.Name), service.Port, url.PathEscape(engine.Spec.Adapter.APIVersion))
+	planeID, planeName, planeScope := "", plane.GetName(), "_cluster"
+	if plane.ClusterWorkflowPlane != nil {
+		planeID = plane.ClusterWorkflowPlane.Spec.PlaneID
+	} else if plane.WorkflowPlane != nil {
+		planeID, planeScope = plane.WorkflowPlane.Spec.PlaneID, plane.WorkflowPlane.Namespace
+	}
+	resp, err := s.gwClient.ProxyK8sRequest(ctx, "workflowplane", planeID, planeScope, planeName, path, "")
+	if err != nil {
+		return fmt.Errorf("failed to read workflow engine capabilities: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("workflow engine capabilities returned HTTP %d", resp.StatusCode)
+	}
+	var data struct {
+		APIVersion   string   `json:"apiVersion"`
+		Capabilities []string `json:"capabilities"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data); err != nil {
+		return fmt.Errorf("decode workflow engine capabilities: %w", err)
+	}
+	if data.APIVersion != engine.Spec.Adapter.APIVersion {
+		return fmt.Errorf("workflow engine adapter API version %q does not match configured version %q", data.APIVersion, engine.Spec.Adapter.APIVersion)
+	}
+	for _, supported := range data.Capabilities {
+		if supported == capability {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %s", ErrWorkflowRunCapabilityUnsupported, capability)
 }
 
 // getArgoWorkflowRunLogs retrieves logs from an Argo Workflow run.
@@ -696,7 +758,7 @@ func (s *workflowRunService) getArgoWorkflowPodLogs(ctx context.Context, workflo
 }
 
 // GetWorkflowRunEvents retrieves events from a workflow run.
-func (s *workflowRunService) GetWorkflowRunEvents(ctx context.Context, namespaceName, runName, taskName string) ([]models.WorkflowRunEventEntry, error) {
+func (s *workflowRunService) GetWorkflowRunEvents(ctx context.Context, namespaceName, runName, taskName string, options ...models.WorkflowRunQueryOptions) ([]models.WorkflowRunEventEntry, error) {
 	logger := s.logger.With("namespace", namespaceName, "run", runName, "task", taskName)
 	logger.Debug("Getting workflow run events")
 
@@ -715,7 +777,7 @@ func (s *workflowRunService) GetWorkflowRunEvents(ctx context.Context, namespace
 	}
 
 	// Check if RunReference exists
-	if workflowRun.Status.RunReference == nil || workflowRun.Status.RunReference.Name == "" || workflowRun.Status.RunReference.Namespace == "" {
+	if workflowRun.Status.RunReference == nil || workflowRun.Status.RunReference.Name == "" {
 		logger.Warn("Workflow run reference not found", "run", runName)
 		return nil, fmt.Errorf("%w: %s", ErrWorkflowRunReferenceNotFound, runName)
 	}
@@ -727,7 +789,16 @@ func (s *workflowRunService) GetWorkflowRunEvents(ctx context.Context, namespace
 		return nil, fmt.Errorf("failed to resolve workflow plane ref: %w", err)
 	}
 
-	entries, err := s.queryWorkflowEngine(ctx, namespaceName, &workflowRun, workflowPlaneRef, "events", map[string]any{"taskName": taskName})
+	query := map[string]any{"taskName": taskName}
+	if len(options) > 0 {
+		if options[0].Limit > 0 {
+			query["limit"] = options[0].Limit
+		}
+		if options[0].ContinuationToken != "" {
+			query["continuationToken"] = options[0].ContinuationToken
+		}
+	}
+	entries, err := s.queryWorkflowEngine(ctx, namespaceName, &workflowRun, workflowPlaneRef, "events", query)
 	if err != nil {
 		return nil, err
 	}
@@ -736,6 +807,64 @@ func (s *workflowRunService) GetWorkflowRunEvents(ctx context.Context, namespace
 		result = append(result, models.WorkflowRunEventEntry{Timestamp: stringValue(entry["timestamp"]), Type: stringValue(entry["type"]), Reason: stringValue(entry["reason"]), Message: stringValue(entry["message"])})
 	}
 	return result, nil
+}
+
+// CancelWorkflowRun requests cancellation through the selected engine adapter.
+// It returns true when the engine reports the run is already terminal.
+func (s *workflowRunService) CancelWorkflowRun(ctx context.Context, namespaceName, runName string) (bool, error) {
+	run, err := s.GetWorkflowRun(ctx, namespaceName, runName)
+	if err != nil {
+		return false, err
+	}
+	if run.Status.RunReference == nil || run.Status.RunReference.Name == "" {
+		return false, ErrWorkflowRunReferenceNotFound
+	}
+	workflow, err := controller.ResolveWorkflow(ctx, s.k8sClient, namespaceName, run.Spec.Workflow.Kind, run.Spec.Workflow.Name)
+	if err != nil {
+		return false, fmt.Errorf("resolve workflow: %w", err)
+	}
+	engineName := "argo"
+	if ref := workflow.GetWorkflowSpec().EngineRef; ref != nil && ref.Name != "" {
+		engineName = ref.Name
+	}
+	engine := &openritiv1alpha1.ClusterWorkflowEngine{}
+	namespaced := &openritiv1alpha1.WorkflowEngine{}
+	if err := s.k8sClient.Get(ctx, types.NamespacedName{Namespace: namespaceName, Name: engineName}, namespaced); err == nil {
+		engine.Spec = openritiv1alpha1.ClusterWorkflowEngineSpec(namespaced.Spec)
+	} else if client.IgnoreNotFound(err) != nil {
+		return false, err
+	} else if err := s.k8sClient.Get(ctx, types.NamespacedName{Name: engineName}, engine); err != nil {
+		return false, err
+	}
+	planeRef := &openritiv1alpha1.WorkflowPlaneRef{Kind: openritiv1alpha1.WorkflowPlaneRefKindClusterWorkflowPlane, Name: engine.Spec.WorkflowPlaneRef.Name}
+	plane, err := controller.GetWorkflowPlaneFromRef(ctx, s.k8sClient, namespaceName, planeRef)
+	if err != nil {
+		return false, fmt.Errorf("resolve workflow engine plane: %w", err)
+	}
+	if err := s.requireWorkflowEngineCapability(ctx, engine, plane, "cancel"); err != nil {
+		return false, err
+	}
+	svc := engine.Spec.Adapter.ServiceRef
+	path := fmt.Sprintf("api/v1/namespaces/%s/services/http:%s:%d/proxy/api/%s/workflow-runs/%s/cancel", url.PathEscape(svc.Namespace), url.PathEscape(svc.Name), svc.Port, url.PathEscape(engine.Spec.Adapter.APIVersion), url.PathEscape(run.Status.RunReference.Name))
+	planeID, planeName, planeScope := "", plane.GetName(), "_cluster"
+	if plane.ClusterWorkflowPlane != nil {
+		planeID = plane.ClusterWorkflowPlane.Spec.PlaneID
+	} else if plane.WorkflowPlane != nil {
+		planeID, planeScope = plane.WorkflowPlane.Spec.PlaneID, plane.WorkflowPlane.Namespace
+	}
+	resp, err := s.gwClient.PostK8sRequest(ctx, "workflowplane", planeID, planeScope, planeName, path, []byte("{}"))
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return true, nil
+	}
+	if resp.StatusCode == http.StatusAccepted {
+		return false, nil
+	}
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return false, fmt.Errorf("workflow engine cancel returned HTTP %d: %s", resp.StatusCode, string(data))
 }
 
 // getArgoWorkflowRunEvents retrieves events from an Argo Workflow run.
