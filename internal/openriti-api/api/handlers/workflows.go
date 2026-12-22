@@ -11,6 +11,7 @@ import (
 
 	openritiv1alpha1 "github.com/openriti-platform/openriti/api/v1alpha1"
 	"github.com/openriti-platform/openriti/internal/openriti-api/api/gen"
+	"github.com/openriti-platform/openriti/internal/openriti-api/models"
 	svcerrors "github.com/openriti-platform/openriti/internal/openriti-api/services"
 	workflowsvc "github.com/openriti-platform/openriti/internal/openriti-api/services/workflow"
 	workflowrunsvc "github.com/openriti-platform/openriti/internal/openriti-api/services/workflowrun"
@@ -407,6 +408,29 @@ func (h *Handler) DeleteWorkflowRun(
 	return gen.DeleteWorkflowRun204Response{}, nil
 }
 
+// CancelWorkflowRun asks the selected engine to stop a run while keeping its
+// WorkflowRun resource available for status observation.
+func (h *Handler) CancelWorkflowRun(ctx context.Context, request gen.CancelWorkflowRunRequestObject) (gen.CancelWorkflowRunResponseObject, error) {
+	terminal, err := h.services.WorkflowRunService.CancelWorkflowRun(ctx, request.NamespaceName, request.RunName)
+	if err != nil {
+		if errors.Is(err, svcerrors.ErrForbidden) {
+			return gen.CancelWorkflowRun403JSONResponse{ForbiddenJSONResponse: forbidden()}, nil
+		}
+		if errors.Is(err, workflowrunsvc.ErrWorkflowRunNotFound) || errors.Is(err, workflowrunsvc.ErrWorkflowRunReferenceNotFound) {
+			return gen.CancelWorkflowRun404JSONResponse{NotFoundJSONResponse: notFound("WorkflowRun")}, nil
+		}
+		if errors.Is(err, workflowrunsvc.ErrWorkflowRunCapabilityUnsupported) {
+			return gen.CancelWorkflowRun501Response{}, nil
+		}
+		h.logger.Error("Failed to cancel workflow run", "error", err)
+		return gen.CancelWorkflowRun500JSONResponse{InternalErrorJSONResponse: internalError()}, nil
+	}
+	if terminal {
+		return gen.CancelWorkflowRun200Response{}, nil
+	}
+	return gen.CancelWorkflowRun202Response{}, nil
+}
+
 // GetWorkflowRunStatus returns the status and per-step details of a specific workflow run
 func (h *Handler) GetWorkflowRunStatus(
 	ctx context.Context,
@@ -460,8 +484,19 @@ func (h *Handler) GetWorkflowRunLogs(
 		taskName = *request.Params.Task
 	}
 
+	query := models.WorkflowRunQueryOptions{}
+	if request.Params.Limit != nil {
+		query.Limit = *request.Params.Limit
+	}
+	if request.Params.ContinuationToken != nil {
+		query.ContinuationToken = *request.Params.ContinuationToken
+	}
+	var queryOptions []models.WorkflowRunQueryOptions
+	if query.Limit > 0 || query.ContinuationToken != "" {
+		queryOptions = append(queryOptions, query)
+	}
 	logs, err := h.services.WorkflowRunService.GetWorkflowRunLogs(ctx, request.NamespaceName, request.RunName,
-		taskName, request.Params.SinceSeconds)
+		taskName, request.Params.SinceSeconds, queryOptions...)
 	if err != nil {
 		if errors.Is(err, workflowrunsvc.ErrWorkflowRunCapabilityUnsupported) {
 			return gen.GetWorkflowRunLogs501Response{}, nil
@@ -482,6 +517,13 @@ func (h *Handler) GetWorkflowRunLogs(
 	result := make(gen.GetWorkflowRunLogs200JSONResponse, 0, len(logs))
 	for _, entry := range logs {
 		logEntry := gen.WorkflowRunLogEntry{Log: entry.Log}
+		if entry.TaskName != "" {
+			logEntry.TaskName = &entry.TaskName
+		}
+		if entry.Stream != "" {
+			stream := gen.WorkflowRunLogEntryStream(entry.Stream)
+			logEntry.Stream = &stream
+		}
 		if entry.Timestamp != "" {
 			if ts, err := time.Parse(time.RFC3339, entry.Timestamp); err == nil {
 				logEntry.Timestamp = &ts
@@ -508,8 +550,19 @@ func (h *Handler) GetWorkflowRunEvents(
 		taskName = *request.Params.Task
 	}
 
+	query := models.WorkflowRunQueryOptions{}
+	if request.Params.Limit != nil {
+		query.Limit = *request.Params.Limit
+	}
+	if request.Params.ContinuationToken != nil {
+		query.ContinuationToken = *request.Params.ContinuationToken
+	}
+	var queryOptions []models.WorkflowRunQueryOptions
+	if query.Limit > 0 || query.ContinuationToken != "" {
+		queryOptions = append(queryOptions, query)
+	}
 	events, err := h.services.WorkflowRunService.GetWorkflowRunEvents(ctx, request.NamespaceName, request.RunName,
-		taskName)
+		taskName, queryOptions...)
 	if err != nil {
 		if errors.Is(err, workflowrunsvc.ErrWorkflowRunCapabilityUnsupported) {
 			return gen.GetWorkflowRunEvents501Response{}, nil
