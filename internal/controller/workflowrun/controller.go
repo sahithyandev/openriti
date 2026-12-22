@@ -418,9 +418,6 @@ func syncAdapterRunStatus(run *openritidevv1alpha1.WorkflowRun, status *adapterR
 	run.Status.Tasks = make([]openritidevv1alpha1.WorkflowTask, 0, len(status.Tasks))
 	for _, task := range status.Tasks {
 		phase := task.State
-		if phase == "Cancelled" {
-			phase = "Failed"
-		}
 		run.Status.Tasks = append(run.Status.Tasks, openritidevv1alpha1.WorkflowTask{
 			Name: task.Name, Phase: phase, Message: task.Message,
 			StartedAt: task.StartedAt, CompletedAt: task.CompletedAt,
@@ -439,8 +436,11 @@ func syncAdapterRunStatus(run *openritidevv1alpha1.WorkflowRun, status *adapterR
 	case "Succeeded":
 		setWorkflowSucceededCondition(run)
 		return ctrl.Result{Requeue: true}
-	case "Failed", "Cancelled":
+	case "Failed":
 		setWorkflowFailedCondition(run)
+		return ctrl.Result{}
+	case "Cancelled":
+		setWorkflowCancelledCondition(run)
 		return ctrl.Result{}
 	default:
 		return ctrl.Result{Requeue: true}

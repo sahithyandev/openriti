@@ -23,6 +23,7 @@ const (
 	ReasonWorkflowRunning                controller.ConditionReason = "WorkflowRunning"
 	ReasonWorkflowSucceeded              controller.ConditionReason = "WorkflowSucceeded"
 	ReasonWorkflowFailed                 controller.ConditionReason = "WorkflowFailed"
+	ReasonWorkflowCancelled              controller.ConditionReason = "WorkflowCancelled"
 	ReasonWorkflowPlaneNotFound          controller.ConditionReason = "WorkflowPlaneNotFound"
 	ReasonWorkflowPlaneResolutionFailed  controller.ConditionReason = "WorkflowPlaneResolutionFailed"
 	ReasonWorkflowEngineResolutionFailed controller.ConditionReason = "WorkflowEngineResolutionFailed"
@@ -95,6 +96,19 @@ func setWorkflowFailedCondition(workflowRun *openritiv1alpha1.WorkflowRun) {
 		Status:             metav1.ConditionTrue,
 		Reason:             string(ReasonWorkflowFailed),
 		Message:            "Workflow has completed with failure",
+		ObservedGeneration: workflowRun.Generation,
+	})
+}
+
+func setWorkflowCancelledCondition(workflowRun *openritiv1alpha1.WorkflowRun) {
+	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
+		Type: string(ConditionWorkflowRunning), Status: metav1.ConditionFalse,
+		Reason: string(ReasonWorkflowRunning), Message: "Workflow running has completed",
+		ObservedGeneration: workflowRun.Generation,
+	})
+	meta.SetStatusCondition(&workflowRun.Status.Conditions, metav1.Condition{
+		Type: string(ConditionWorkflowCompleted), Status: metav1.ConditionTrue,
+		Reason: string(ReasonWorkflowCancelled), Message: "Workflow has been cancelled",
 		ObservedGeneration: workflowRun.Generation,
 	})
 }

@@ -90,7 +90,7 @@ type WorkflowTask struct {
 	Name string `json:"name"`
 
 	// Phase represents the current execution phase of the task.
-	// +kubebuilder:validation:Enum=Pending;Running;Succeeded;Failed;Skipped;Error
+	// +kubebuilder:validation:Enum=Pending;Running;Succeeded;Failed;Cancelled;Skipped;Error
 	// +optional
 	Phase string `json:"phase,omitempty"`
 
