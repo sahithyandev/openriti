@@ -463,6 +463,9 @@ func (h *Handler) GetWorkflowRunLogs(
 	logs, err := h.services.WorkflowRunService.GetWorkflowRunLogs(ctx, request.NamespaceName, request.RunName,
 		taskName, request.Params.SinceSeconds)
 	if err != nil {
+		if errors.Is(err, workflowrunsvc.ErrWorkflowRunCapabilityUnsupported) {
+			return gen.GetWorkflowRunLogs501Response{}, nil
+		}
 		if errors.Is(err, workflowrunsvc.ErrWorkflowRunNotFound) {
 			return gen.GetWorkflowRunLogs404JSONResponse{NotFoundJSONResponse: notFound("WorkflowRun")}, nil
 		}
@@ -508,6 +511,9 @@ func (h *Handler) GetWorkflowRunEvents(
 	events, err := h.services.WorkflowRunService.GetWorkflowRunEvents(ctx, request.NamespaceName, request.RunName,
 		taskName)
 	if err != nil {
+		if errors.Is(err, workflowrunsvc.ErrWorkflowRunCapabilityUnsupported) {
+			return gen.GetWorkflowRunEvents501Response{}, nil
+		}
 		if errors.Is(err, workflowrunsvc.ErrWorkflowRunNotFound) {
 			return gen.GetWorkflowRunEvents404JSONResponse{NotFoundJSONResponse: notFound("WorkflowRun")}, nil
 		}
