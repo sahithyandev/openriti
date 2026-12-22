@@ -158,11 +158,11 @@ components:
   schemas:
     RunInput:
       type: object
-      required: [runTemplate]
-      description: Validation and submission interpret runTemplate as an Argo Workflow. Validation also submits it to the Kubernetes API with dryRun=All, so no run resource is persisted.
+      required: [runSpec]
+      description: Validation and submission interpret runSpec as an Argo Workflow. Validation also submits it to the Kubernetes API with dryRun=All, so no run resource is persisted.
       properties:
         workflowRunUid: { type: string, minLength: 1 }
-        runTemplate: { type: object, description: Native Argo Workflow object (apiVersion argoproj.io/v1alpha1, kind Workflow) }
+        runSpec: { type: object, description: Native Argo Workflow object (apiVersion argoproj.io/v1alpha1, kind Workflow) }
         parameters:
           type: object
           additionalProperties: { type: string }

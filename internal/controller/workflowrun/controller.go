@@ -297,7 +297,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 		return ctrl.Result{Requeue: true}, nil
 	}
 	// Validate the engine-native template before creating any engine resources.
-	validationBody, err := json.Marshal(map[string]any{"workflowRunUid": string(workflowRun.UID), "runTemplate": output.Resource})
+	validationBody, err := json.Marshal(map[string]any{"workflowRunUid": string(workflowRun.UID), "runSpec": output.Resource})
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -382,8 +382,8 @@ func (r *Reconciler) adapterRequest(ctx context.Context, engine *openritidevv1al
 	return data, nil
 }
 
-func (r *Reconciler) createAdapterRun(ctx context.Context, engine *openritidevv1alpha1.ClusterWorkflowEngine, plane *openritidevv1alpha1.ClusterWorkflowPlane, run *openritidevv1alpha1.WorkflowRun, template map[string]any) error {
-	body, err := json.Marshal(map[string]any{"workflowRunUid": string(run.UID), "runTemplate": template})
+func (r *Reconciler) createAdapterRun(ctx context.Context, engine *openritidevv1alpha1.ClusterWorkflowEngine, plane *openritidevv1alpha1.ClusterWorkflowPlane, run *openritidevv1alpha1.WorkflowRun, runSpec map[string]any) error {
+	body, err := json.Marshal(map[string]any{"workflowRunUid": string(run.UID), "runSpec": runSpec})
 	if err != nil {
 		return err
 	}

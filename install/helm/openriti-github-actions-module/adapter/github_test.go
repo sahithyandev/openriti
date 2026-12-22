@@ -39,7 +39,7 @@ func testBackend(t *testing.T, handler http.Handler) *GitHubBackend {
 }
 
 func validInput() RunInput {
-	return RunInput{WorkflowRunUID: "run-uid-1", RunTemplate: map[string]any{"owner": "acme", "repository": "service", "workflow": "build.yml", "ref": "main", "inputs": map[string]any{"imageTag": "stable"}}, Parameters: map[string]string{"imageTag": "release"}}
+	return RunInput{WorkflowRunUID: "run-uid-1", RunSpec: map[string]any{"owner": "acme", "repository": "service", "workflow": "build.yml", "ref": "main", "inputs": map[string]any{"imageTag": "stable"}}, Parameters: map[string]string{"imageTag": "release"}}
 }
 
 func TestCreateIsIdempotentAndRejectsChangedContent(t *testing.T) {

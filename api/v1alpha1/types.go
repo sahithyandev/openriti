@@ -169,8 +169,8 @@ type ClusterWorkflowPlaneRef struct {
 
 // WorkflowEngineRef identifies a registered workflow engine.
 type WorkflowEngineRef struct {
-// Name is the name of a WorkflowEngine in the workflow's namespace, or a
-// ClusterWorkflowEngine when no namespaced engine with that name exists.
+	// Name is the name of a WorkflowEngine in the workflow's namespace, or a
+	// ClusterWorkflowEngine when no namespaced engine with that name exists.
 	// +required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63

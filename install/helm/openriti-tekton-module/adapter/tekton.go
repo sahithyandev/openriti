@@ -39,12 +39,12 @@ func NewTektonBackend(d dynamic.Interface, k kubernetes.Interface, namespace str
 }
 
 func (b *TektonBackend) prepare(input RunInput) (*unstructured.Unstructured, string, error) {
-	if input.RunTemplate == nil || input.RunTemplate["apiVersion"] != "tekton.dev/v1" || input.RunTemplate["kind"] != "PipelineRun" {
-		return nil, "", fmt.Errorf("%w: runTemplate must be a tekton.dev/v1 PipelineRun", ErrInvalid)
+	if input.RunSpec == nil || input.RunSpec["apiVersion"] != "tekton.dev/v1" || input.RunSpec["kind"] != "PipelineRun" {
+		return nil, "", fmt.Errorf("%w: runSpec must be a tekton.dev/v1 PipelineRun", ErrInvalid)
 	}
-	obj := (&unstructured.Unstructured{Object: input.RunTemplate}).DeepCopy()
+	obj := (&unstructured.Unstructured{Object: input.RunSpec}).DeepCopy()
 	if _, found, _ := unstructured.NestedMap(obj.Object, "spec"); !found {
-		return nil, "", fmt.Errorf("%w: runTemplate.spec is required", ErrInvalid)
+		return nil, "", fmt.Errorf("%w: runSpec.spec is required", ErrInvalid)
 	}
 	namespace := obj.GetNamespace()
 	if namespace == "" {
@@ -143,7 +143,7 @@ func (b *TektonBackend) Create(ctx context.Context, input RunInput) (CreateRunRe
 	payload, _ := json.Marshal(struct {
 		Template   map[string]any    `json:"template"`
 		Parameters map[string]string `json:"parameters"`
-	}{input.RunTemplate, input.Parameters})
+	}{input.RunSpec, input.Parameters})
 	digest := sha256.Sum256(payload)
 	annotations[tektonHashAnnotation] = hex.EncodeToString(digest[:])
 	obj.SetAnnotations(annotations)

@@ -46,7 +46,7 @@ func testPipelineRun() map[string]any {
 
 func TestTektonPrepareRequiresPipelineRunAndAppliesParameters(t *testing.T) {
 	backend := newTestTektonBackend()
-	obj, namespace, err := backend.prepare(RunInput{RunTemplate: testPipelineRun(), Parameters: map[string]string{"revision": "abc123", "image": "example/image:tag"}})
+	obj, namespace, err := backend.prepare(RunInput{RunSpec: testPipelineRun(), Parameters: map[string]string{"revision": "abc123", "image": "example/image:tag"}})
 	require.NoError(t, err)
 	require.Equal(t, "builds", namespace)
 	params, found, err := unstructured.NestedSlice(obj.Object, "spec", "params")
@@ -56,13 +56,13 @@ func TestTektonPrepareRequiresPipelineRunAndAppliesParameters(t *testing.T) {
 	require.Equal(t, "[]", params[1].(map[string]any)["value"])
 	require.Equal(t, "image", params[2].(map[string]any)["name"])
 
-	_, _, err = backend.prepare(RunInput{RunTemplate: map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Workflow"}})
+	_, _, err = backend.prepare(RunInput{RunSpec: map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Workflow"}})
 	require.ErrorIs(t, err, ErrInvalid)
 }
 
 func TestTektonCreateIsIdempotentAndRejectsDifferentContent(t *testing.T) {
 	backend := newTestTektonBackend()
-	input := RunInput{WorkflowRunUID: "workflow-uid", RunTemplate: testPipelineRun()}
+	input := RunInput{WorkflowRunUID: "workflow-uid", RunSpec: testPipelineRun()}
 	first, existed, err := backend.Create(context.Background(), input)
 	require.NoError(t, err)
 	require.False(t, existed)

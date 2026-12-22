@@ -207,7 +207,7 @@ func parsePrivateKey(raw []byte) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
-type runTemplate struct {
+type runSpec struct {
 	Owner      string         `json:"owner"`
 	Repository string         `json:"repository"`
 	Workflow   string         `json:"workflow"`
@@ -368,18 +368,18 @@ func workflowRunNameTemplate(root *yaml.Node) string {
 	return ""
 }
 
-func (b *GitHubBackend) prepare(input RunInput) (runTemplate, map[string]string, string, error) {
-	raw, err := json.Marshal(input.RunTemplate)
+func (b *GitHubBackend) prepare(input RunInput) (runSpec, map[string]string, string, error) {
+	raw, err := json.Marshal(input.RunSpec)
 	if err != nil {
-		return runTemplate{}, nil, "", fmt.Errorf("%w: runTemplate is invalid JSON", ErrInvalid)
+		return runSpec{}, nil, "", fmt.Errorf("%w: runSpec is invalid JSON", ErrInvalid)
 	}
-	var t runTemplate
+	var t runSpec
 	if err := json.Unmarshal(raw, &t); err != nil {
-		return t, nil, "", fmt.Errorf("%w: runTemplate must include owner, repository, workflow, and ref", ErrInvalid)
+		return t, nil, "", fmt.Errorf("%w: runSpec must include owner, repository, workflow, and ref", ErrInvalid)
 	}
 	t.Owner, t.Repository, t.Workflow, t.Ref = strings.TrimSpace(t.Owner), strings.TrimSpace(t.Repository), strings.TrimSpace(t.Workflow), strings.TrimSpace(t.Ref)
 	if t.Owner == "" || t.Repository == "" || t.Workflow == "" || t.Ref == "" {
-		return t, nil, "", fmt.Errorf("%w: runTemplate.owner, repository, workflow, and ref are required", ErrInvalid)
+		return t, nil, "", fmt.Errorf("%w: runSpec.owner, repository, workflow, and ref are required", ErrInvalid)
 	}
 	if !validGitHubSegment(t.Owner) || !validGitHubSegment(t.Repository) || !validWorkflowPath(t.Workflow) {
 		return t, nil, "", fmt.Errorf("%w: GitHub owner, repository, or workflow contains invalid path characters", ErrInvalid)
@@ -387,7 +387,7 @@ func (b *GitHubBackend) prepare(input RunInput) (runTemplate, map[string]string,
 	inputs := make(map[string]string, len(t.Inputs)+len(input.Parameters)+2)
 	for key, value := range t.Inputs {
 		if key == uidInput || key == hashInput {
-			return t, nil, "", fmt.Errorf("%w: runTemplate.inputs.%s is reserved", ErrInvalid, key)
+			return t, nil, "", fmt.Errorf("%w: runSpec.inputs.%s is reserved", ErrInvalid, key)
 		}
 		encoded, err := json.Marshal(value)
 		if err != nil {
@@ -408,9 +408,9 @@ func (b *GitHubBackend) prepare(input RunInput) (runTemplate, map[string]string,
 		inputs[key] = value
 	}
 	canonical, err := json.Marshal(struct {
-		Template   map[string]any    `json:"runTemplate"`
+		Template   map[string]any    `json:"runSpec"`
 		Parameters map[string]string `json:"parameters,omitempty"`
-	}{input.RunTemplate, input.Parameters})
+	}{input.RunSpec, input.Parameters})
 	if err != nil {
 		return t, nil, "", fmt.Errorf("%w: encode run content", ErrInvalid)
 	}
@@ -531,7 +531,7 @@ func (b *GitHubBackend) Create(ctx context.Context, input RunInput) (CreateRunRe
 
 func runName(uid, digest string) string { return defaultRunNamePrefix + "-" + uid + "-" + digest }
 
-func (b *GitHubBackend) findRun(ctx context.Context, t runTemplate, uid, digest string) (*workflowRun, error) {
+func (b *GitHubBackend) findRun(ctx context.Context, t runSpec, uid, digest string) (*workflowRun, error) {
 	wanted := runName(uid, digest)
 	var found *workflowRun
 	for page := 1; page <= 10; page++ {
@@ -563,7 +563,7 @@ func (b *GitHubBackend) findRun(ctx context.Context, t runTemplate, uid, digest 
 	return found, nil
 }
 
-func responseFor(t runTemplate, run workflowRun, uid, digest string) CreateRunResponse {
+func responseFor(t runSpec, run workflowRun, uid, digest string) CreateRunResponse {
 	created := run.CreatedAt
 	if created.IsZero() {
 		created = time.Now().UTC()
@@ -576,7 +576,7 @@ func (b *GitHubBackend) Get(ctx context.Context, ref string) (RunStatus, error) 
 	if err != nil {
 		return RunStatus{}, ErrNotFound
 	}
-	t := runTemplate{Owner: r.Owner, Repository: r.Repository, Workflow: r.Workflow}
+	t := runSpec{Owner: r.Owner, Repository: r.Repository, Workflow: r.Workflow}
 	var run workflowRun
 	if err := b.request(ctx, http.MethodGet, b.repoPath(t)+"/actions/runs/"+strconv.FormatInt(r.RunID, 10), nil, &run); err != nil {
 		return RunStatus{}, err
@@ -647,7 +647,7 @@ func (b *GitHubBackend) Logs(ctx context.Context, ref string, q QueryRequest) (Q
 	if err != nil {
 		return QueryResponse{}, err
 	}
-	t := runTemplate{Owner: r.Owner, Repository: r.Repository, Workflow: r.Workflow}
+	t := runSpec{Owner: r.Owner, Repository: r.Repository, Workflow: r.Workflow}
 	var jobs jobsList
 	if err := b.request(ctx, http.MethodGet, b.repoPath(t)+"/actions/runs/"+strconv.FormatInt(r.RunID, 10)+"/jobs?per_page=100", nil, &jobs); err != nil {
 		return QueryResponse{}, err
@@ -726,7 +726,7 @@ func (b *GitHubBackend) Cancel(ctx context.Context, ref string) (bool, error) {
 	if err != nil {
 		return false, ErrNotFound
 	}
-	t := runTemplate{Owner: r.Owner, Repository: r.Repository, Workflow: r.Workflow}
+	t := runSpec{Owner: r.Owner, Repository: r.Repository, Workflow: r.Workflow}
 	var run workflowRun
 	if err := b.request(ctx, http.MethodGet, b.repoPath(t)+"/actions/runs/"+strconv.FormatInt(r.RunID, 10), nil, &run); err != nil {
 		return false, err
@@ -752,7 +752,7 @@ func (b *GitHubBackend) Delete(ctx context.Context, ref string) error {
 	if err != nil {
 		return ErrNotFound
 	}
-	t := runTemplate{Owner: r.Owner, Repository: r.Repository, Workflow: r.Workflow}
+	t := runSpec{Owner: r.Owner, Repository: r.Repository, Workflow: r.Workflow}
 	err = b.request(ctx, http.MethodDelete, b.repoPath(t)+"/actions/runs/"+strconv.FormatInt(r.RunID, 10), nil, nil)
 	if errors.Is(err, ErrNotFound) {
 		err = nil
@@ -779,7 +779,7 @@ func decodeRunRef(s string) (runRef, error) {
 	}
 	return r, nil
 }
-func (b *GitHubBackend) repoPath(t runTemplate) string {
+func (b *GitHubBackend) repoPath(t runSpec) string {
 	base := apiBasePath(b.apiURL.Path)
 	return "/" + strings.TrimPrefix(path.Join(base, "repos", url.PathEscape(t.Owner), url.PathEscape(t.Repository)), "/")
 }

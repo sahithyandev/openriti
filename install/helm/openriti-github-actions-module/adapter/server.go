@@ -204,7 +204,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 
 type RunInput struct {
 	WorkflowRunUID string            `json:"workflowRunUid,omitempty"`
-	RunTemplate    map[string]any    `json:"runTemplate"`
+	RunSpec    map[string]any    `json:"runSpec"`
 	Parameters     map[string]string `json:"parameters,omitempty"`
 }
 type CreateRunResponse struct {

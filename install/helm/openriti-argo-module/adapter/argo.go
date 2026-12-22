@@ -53,7 +53,7 @@ func (b *ArgoBackend) Validate(ctx context.Context, input RunInput) error {
 	}
 	workflow.SetName("oc-validation")
 	workflow.SetNamespace(b.namespace)
-	native := &unstructured.Unstructured{Object: input.RunTemplate}
+	native := &unstructured.Unstructured{Object: input.RunSpec}
 	native.SetName(workflow.Name)
 	native.SetNamespace(workflow.Namespace)
 	_, err = b.dynamic.Resource(workflowGVR).Namespace(b.namespace).Create(ctx, native, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}})
@@ -61,21 +61,21 @@ func (b *ArgoBackend) Validate(ctx context.Context, input RunInput) error {
 }
 
 func (b *ArgoBackend) workflow(input RunInput) (*argoworkflow.Workflow, error) {
-	if input.RunTemplate == nil {
-		return nil, fmt.Errorf("%w: runTemplate is required", ErrInvalid)
+	if input.RunSpec == nil {
+		return nil, fmt.Errorf("%w: runSpec is required", ErrInvalid)
 	}
-	if input.RunTemplate["apiVersion"] != "argoproj.io/v1alpha1" || input.RunTemplate["kind"] != "Workflow" {
-		return nil, fmt.Errorf("%w: runTemplate must be an argoproj.io/v1alpha1 Workflow", ErrInvalid)
+	if input.RunSpec["apiVersion"] != "argoproj.io/v1alpha1" || input.RunSpec["kind"] != "Workflow" {
+		return nil, fmt.Errorf("%w: runSpec must be an argoproj.io/v1alpha1 Workflow", ErrInvalid)
 	}
-	if _, found, _ := unstructured.NestedMap(input.RunTemplate, "spec"); !found {
-		return nil, fmt.Errorf("%w: runTemplate.spec is required", ErrInvalid)
+	if _, found, _ := unstructured.NestedMap(input.RunSpec, "spec"); !found {
+		return nil, fmt.Errorf("%w: runSpec.spec is required", ErrInvalid)
 	}
-	if err := normalizeArgoParameterValues(input.RunTemplate); err != nil {
+	if err := normalizeArgoParameterValues(input.RunSpec); err != nil {
 		return nil, fmt.Errorf("%w: normalize Argo Workflow parameter values: %v", ErrInvalid, err)
 	}
-	raw, err := json.Marshal(input.RunTemplate)
+	raw, err := json.Marshal(input.RunSpec)
 	if err != nil {
-		return nil, fmt.Errorf("%w: encode runTemplate: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: encode runSpec: %v", ErrInvalid, err)
 	}
 	workflow := &argoworkflow.Workflow{}
 	if err := json.Unmarshal(raw, workflow); err != nil {
@@ -86,7 +86,7 @@ func (b *ArgoBackend) workflow(input RunInput) (*argoworkflow.Workflow, error) {
 			return nil, fmt.Errorf("%w: parameter names must not be empty", ErrInvalid)
 		}
 		setWorkflowParameter(workflow, key, value)
-		setNativeWorkflowParameter(input.RunTemplate, key, value)
+		setNativeWorkflowParameter(input.RunSpec, key, value)
 	}
 	return workflow, nil
 }
@@ -183,11 +183,11 @@ func (b *ArgoBackend) Create(ctx context.Context, input RunInput) (CreateRunResp
 	payload, _ := json.Marshal(struct {
 		Template   map[string]any    `json:"template"`
 		Parameters map[string]string `json:"parameters"`
-	}{input.RunTemplate, input.Parameters})
+	}{input.RunSpec, input.Parameters})
 	digest := sha256.Sum256(payload)
 	annotations[workflowContentAnnotation] = hex.EncodeToString(digest[:])
 	workflow.SetAnnotations(annotations)
-	resourceObject := &unstructured.Unstructured{Object: input.RunTemplate}
+	resourceObject := &unstructured.Unstructured{Object: input.RunSpec}
 	resourceObject.SetName(workflow.Name)
 	resourceObject.SetNamespace(workflow.Namespace)
 	resourceObject.SetLabels(workflow.Labels)
