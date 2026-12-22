@@ -2782,6 +2782,20 @@ paths:
             type: integer
             format: int64
             minimum: 0
+        - name: limit
+          in: query
+          required: false
+          description: Maximum log entries to return (defaults to 500; maximum 5000)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+        - name: continuationToken
+          in: query
+          required: false
+          description: Opaque token returned by the previous page
+          schema:
+            type: string
       responses:
         '200':
           description: Workflow run logs
@@ -2797,6 +2811,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '501':
+          description: Selected workflow engine does not support logs
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2815,6 +2831,20 @@ paths:
           description: Filter events by task name
           schema:
             type: string
+        - name: limit
+          in: query
+          required: false
+          description: Maximum event entries to return (defaults to 500; maximum 5000)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+        - name: continuationToken
+          in: query
+          required: false
+          description: Opaque token returned by the previous page
+          schema:
+            type: string
       responses:
         '200':
           description: Workflow run events
@@ -2830,8 +2860,27 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '501':
+          description: Selected workflow engine does not support events
         '500':
           $ref: '#/components/responses/InternalError'
+
+  /api/v1/namespaces/{namespaceName}/workflowruns/{runName}/cancel:
+    post:
+      operationId: cancelWorkflowRun
+      summary: Cancel a workflow run
+      description: Requests cancellation through the selected workflow engine. Safe to repeat.
+      tags: [Workflows]
+      parameters:
+        - $ref: '#/components/parameters/NamespaceNameParam'
+        - $ref: '#/components/parameters/WorkflowRunNameParam'
+      responses:
+        '200': { description: Run is already terminal }
+        '202': { description: Cancellation request accepted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '501': { description: Selected engine does not support cancellation }
+        '500': { $ref: '#/components/responses/InternalError' }
 
   /api/v1/namespaces/{namespaceName}/components/{componentName}:
     get:
@@ -10759,6 +10808,13 @@ components:
           type: string
           description: Log message
           example: "Step 1: Cloning repository..."
+        taskName:
+          type: string
+          description: Engine task that produced the log entry
+        stream:
+          type: string
+          enum: [stdout, stderr, combined]
+          description: Output stream for the log entry
 
     WorkflowRunEventEntry:
       type: object

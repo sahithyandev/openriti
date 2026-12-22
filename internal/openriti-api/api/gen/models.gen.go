@@ -486,6 +486,13 @@ const (
 	WorkflowRunConfigKindWorkflow        WorkflowRunConfigKind = "Workflow"
 )
 
+// Defines values for WorkflowRunLogEntryStream.
+const (
+	Combined WorkflowRunLogEntryStream = "combined"
+	Stderr   WorkflowRunLogEntryStream = "stderr"
+	Stdout   WorkflowRunLogEntryStream = "stdout"
+)
+
 // Defines values for WorkflowRunStatusResponseStatus.
 const (
 	WorkflowRunStatusResponseStatusError     WorkflowRunStatusResponseStatus = "Error"
@@ -1464,6 +1471,9 @@ type ClusterWorkflowPlaneStatus struct {
 
 // ClusterWorkflowSpec Desired state of a ClusterWorkflow
 type ClusterWorkflowSpec struct {
+	// EngineRef Reference to the ClusterWorkflowEngine used to execute this workflow. Defaults to the engine named "argo" when omitted.
+	EngineRef *WorkflowEngineRef `json:"engineRef,omitempty"`
+
 	// ExternalRefs External CR references resolved and injected into the CEL context under their id.
 	ExternalRefs *[]ExternalRef `json:"externalRefs,omitempty"`
 
@@ -5061,6 +5071,12 @@ type Workflow struct {
 	Status *WorkflowStatus `json:"status,omitempty"`
 }
 
+// WorkflowEngineRef Reference to a ClusterWorkflowEngine
+type WorkflowEngineRef struct {
+	// Name Name of the ClusterWorkflowEngine resource
+	Name string `json:"name"`
+}
+
 // WorkflowList Paginated list of workflows
 type WorkflowList struct {
 	Items []Workflow `json:"items"`
@@ -5210,9 +5226,18 @@ type WorkflowRunLogEntry struct {
 	// Log Log message
 	Log string `json:"log"`
 
+	// Stream Output stream for the log entry
+	Stream *WorkflowRunLogEntryStream `json:"stream,omitempty"`
+
+	// TaskName Engine task that produced the log entry
+	TaskName *string `json:"taskName,omitempty"`
+
 	// Timestamp Log entry timestamp
 	Timestamp *time.Time `json:"timestamp,omitempty"`
 }
+
+// WorkflowRunLogEntryStream Output stream for the log entry
+type WorkflowRunLogEntryStream string
 
 // WorkflowRunSpec Desired state of a WorkflowRun
 type WorkflowRunSpec struct {
@@ -5254,6 +5279,9 @@ type WorkflowRunStatusResponseStatus string
 
 // WorkflowSpec Desired state of a Workflow
 type WorkflowSpec struct {
+	// EngineRef Reference to the ClusterWorkflowEngine used to execute this workflow. Defaults to the engine named "argo" when omitted.
+	EngineRef *WorkflowEngineRef `json:"engineRef,omitempty"`
+
 	// ExternalRefs External CR references resolved and injected into the CEL context under their id.
 	ExternalRefs *[]ExternalRef `json:"externalRefs,omitempty"`
 
@@ -6458,6 +6486,12 @@ type ListWorkflowRunsParams struct {
 type GetWorkflowRunEventsParams struct {
 	// Task Filter events by task name
 	Task *string `form:"task,omitempty" json:"task,omitempty"`
+
+	// Limit Maximum event entries to return (defaults to 500; maximum 5000)
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// ContinuationToken Opaque token returned by the previous page
+	ContinuationToken *string `form:"continuationToken,omitempty" json:"continuationToken,omitempty"`
 }
 
 // GetWorkflowRunLogsParams defines parameters for GetWorkflowRunLogs.
@@ -6467,6 +6501,12 @@ type GetWorkflowRunLogsParams struct {
 
 	// SinceSeconds Return logs newer than a relative duration in seconds
 	SinceSeconds *int64 `form:"sinceSeconds,omitempty" json:"sinceSeconds,omitempty"`
+
+	// Limit Maximum log entries to return (defaults to 500; maximum 5000)
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// ContinuationToken Opaque token returned by the previous page
+	ContinuationToken *string `form:"continuationToken,omitempty" json:"continuationToken,omitempty"`
 }
 
 // ListWorkflowsParams defines parameters for ListWorkflows.
