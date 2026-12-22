@@ -479,9 +479,18 @@ func (c *Client) ProxyK8sRequest(ctx context.Context, planeType, planeID, crName
 // Returns the raw HTTP response for the caller to inspect.
 // For cluster-scoped CRs, pass crNamespace as "_cluster".
 func (c *Client) PostK8sRequest(ctx context.Context, planeType, planeID, crNamespace, crName, k8sPath string, body []byte) (*http.Response, error) {
+	return c.requestK8s(ctx, "POST", planeType, planeID, crNamespace, crName, k8sPath, body)
+}
+
+// RequestK8s proxies an adapter request using the supplied HTTP method.
+func (c *Client) RequestK8s(ctx context.Context, method, planeType, planeID, crNamespace, crName, k8sPath string, body []byte) (*http.Response, error) {
+	return c.requestK8s(ctx, method, planeType, planeID, crNamespace, crName, k8sPath, body)
+}
+
+func (c *Client) requestK8s(ctx context.Context, method, planeType, planeID, crNamespace, crName, k8sPath string, body []byte) (*http.Response, error) {
 	proxyURL := fmt.Sprintf("%s/api/proxy/%s/%s/%s/%s/k8s/%s", c.baseURL, planeType, planeID, crNamespace, crName, k8sPath)
 
-	req, err := http.NewRequestWithContext(ctx, "POST", proxyURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, proxyURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}

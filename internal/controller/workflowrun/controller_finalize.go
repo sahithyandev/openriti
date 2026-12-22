@@ -59,6 +59,25 @@ func (r *Reconciler) finalize(ctx context.Context, cwRun *openritidevv1alpha1.Wo
 		return r.removeFinalizer(ctx, cwRun)
 	}
 	workflowPlaneRef := workflowResult.GetWorkflowSpec().WorkflowPlaneRef
+	engineName := "argo"
+	if ref := workflowResult.GetWorkflowSpec().EngineRef; ref != nil && ref.Name != "" {
+		engineName = ref.Name
+	}
+	engine := &openritidevv1alpha1.ClusterWorkflowEngine{}
+	namespacedEngine := &openritidevv1alpha1.WorkflowEngine{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: cwRun.Namespace, Name: engineName}, namespacedEngine); err == nil {
+		engine.Spec = openritidevv1alpha1.ClusterWorkflowEngineSpec(namespacedEngine.Spec)
+	} else if errors.IsNotFound(err) {
+		if err := r.Get(ctx, types.NamespacedName{Name: engineName}, engine); err != nil {
+			return ctrl.Result{Requeue: true}, err
+		}
+	} else {
+		return ctrl.Result{Requeue: true}, err
+	}
+	enginePlane := &openritidevv1alpha1.ClusterWorkflowPlane{}
+	if err := r.Get(ctx, types.NamespacedName{Name: engine.Spec.WorkflowPlaneRef.Name}, enginePlane); err != nil {
+		return ctrl.Result{Requeue: true}, err
+	}
 
 	// Get workflow plane client (supports both WorkflowPlane and ClusterWorkflowPlane)
 	workflowPlaneResult, err := controller.GetWorkflowPlaneFromRef(ctx, r.Client, cwRun.Namespace, workflowPlaneRef)
@@ -91,6 +110,12 @@ func (r *Reconciler) finalize(ctx context.Context, cwRun *openritidevv1alpha1.Wo
 
 	// Delete the run resource from status.RunReference
 	if cwRun.Status.RunReference != nil && cwRun.Status.RunReference.Name != "" {
+		if _, err := r.adapterRequest(ctx, engine, enginePlane, "/workflow-runs/"+cwRun.Status.RunReference.Name, nil); err != nil {
+			if !errors.IsNotFound(err) {
+				logger.Error(err, "failed to delete run through workflow engine adapter", "runRef", cwRun.Status.RunReference.Name)
+				return ctrl.Result{Requeue: true}, nil
+			}
+		}
 		if err := r.deleteResource(ctx, wpClient, *cwRun.Status.RunReference); err != nil {
 			if !errors.IsNotFound(err) {
 				logger.Error(err, "failed to delete run resource",

@@ -296,6 +296,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 		logger.Error(err, "failed to ensure workflow run prerequisites", "workflowrun", workflowRun.Name)
 		return ctrl.Result{Requeue: true}, nil
 	}
+	// Validate the engine-native template before creating any engine resources.
+	validationBody, err := json.Marshal(map[string]any{"workflowRunUid": string(workflowRun.UID), "runTemplate": output.Resource})
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if _, err := r.adapterRequest(ctx, engine, enginePlane, "/workflow-runs/validate", validationBody); err != nil {
+		logger.Error(err, "workflow engine rejected rendered template", "engine", engineName)
+		setWorkflowSubmissionFailedCondition(workflowRun, err)
+		return ctrl.Result{}, nil
+	}
 
 	resources, err := r.applyRenderedResources(ctx, workflowRun, output.Resources, wpClient)
 	if err != nil {
@@ -350,11 +360,14 @@ func (r *Reconciler) adapterRequest(ctx context.Context, engine *openritidevv1al
 	defer cancel()
 	var resp *http.Response
 	var err error
-	if body == nil {
-		resp, err = r.GatewayClient.ProxyK8sRequest(ctx, "workflowplane", plane.Spec.PlaneID, "_cluster", plane.Name, path, "")
-	} else {
-		resp, err = r.GatewayClient.PostK8sRequest(ctx, "workflowplane", plane.Spec.PlaneID, "_cluster", plane.Name, path, body)
+	method := http.MethodGet
+	if body != nil {
+		method = http.MethodPost
 	}
+	if strings.HasPrefix(methodPath, "/workflow-runs/") && body == nil {
+		method = http.MethodDelete
+	}
+	resp, err = r.GatewayClient.RequestK8s(ctx, method, "workflowplane", plane.Spec.PlaneID, "_cluster", plane.Name, path, body)
 	if err != nil {
 		return nil, err
 	}
