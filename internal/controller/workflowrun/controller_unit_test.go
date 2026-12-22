@@ -907,58 +907,6 @@ func TestMakeServiceAccount(t *testing.T) {
 	}
 }
 
-func TestMakeRole(t *testing.T) {
-	role := makeRole(testBuildNS, "workflow-role")
-	if role.Name != "workflow-role" {
-		t.Errorf("expected name 'workflow-role', got %q", role.Name)
-	}
-	if role.Namespace != testBuildNS {
-		t.Errorf("expected namespace 'build-ns', got %q", role.Namespace)
-	}
-	if len(role.Rules) != 1 {
-		t.Fatalf("expected 1 rule, got %d", len(role.Rules))
-	}
-	rule := role.Rules[0]
-	if len(rule.APIGroups) != 1 || rule.APIGroups[0] != "argoproj.io" {
-		t.Errorf("expected APIGroup 'argoproj.io', got %v", rule.APIGroups)
-	}
-	if len(rule.Resources) != 1 || rule.Resources[0] != "workflowtaskresults" {
-		t.Errorf("expected resource 'workflowtaskresults', got %v", rule.Resources)
-	}
-	wantVerbs := []string{"create", "patch"}
-	if len(rule.Verbs) != len(wantVerbs) {
-		t.Fatalf("expected verbs %v, got %v", wantVerbs, rule.Verbs)
-	}
-	for i, v := range wantVerbs {
-		if rule.Verbs[i] != v {
-			t.Errorf("expected verbs %v, got %v", wantVerbs, rule.Verbs)
-			break
-		}
-	}
-}
-
-func TestMakeRoleBinding(t *testing.T) {
-	rb := makeRoleBinding(testBuildNS, "workflow-sa", "workflow-role", "workflow-rb")
-	if rb.Name != "workflow-rb" {
-		t.Errorf("expected name 'workflow-rb', got %q", rb.Name)
-	}
-	if rb.Namespace != testBuildNS {
-		t.Errorf("expected namespace 'build-ns', got %q", rb.Namespace)
-	}
-	if len(rb.Subjects) != 1 {
-		t.Fatalf("expected 1 subject, got %d", len(rb.Subjects))
-	}
-	if rb.Subjects[0].Name != "workflow-sa" {
-		t.Errorf("expected subject name 'workflow-sa', got %q", rb.Subjects[0].Name)
-	}
-	if rb.RoleRef.Name != "workflow-role" {
-		t.Errorf("expected roleRef name 'workflow-role', got %q", rb.RoleRef.Name)
-	}
-	if rb.RoleRef.Kind != "Role" {
-		t.Errorf("expected roleRef kind 'Role', got %q", rb.RoleRef.Kind)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // validateComponentWorkflowRun
 // ---------------------------------------------------------------------------
@@ -2707,17 +2655,6 @@ func TestEnsurePrerequisites(t *testing.T) {
 			t.Errorf("expected service account to exist: %v", err)
 		}
 
-		// Verify role
-		role := &rbacv1.Role{}
-		if err := fc.Get(context.Background(), types.NamespacedName{Name: "wf-sa-role", Namespace: "workflow-ns"}, role); err != nil {
-			t.Errorf("expected role to exist: %v", err)
-		}
-
-		// Verify role binding
-		rb := &rbacv1.RoleBinding{}
-		if err := fc.Get(context.Background(), types.NamespacedName{Name: "wf-sa-role-binding", Namespace: "workflow-ns"}, rb); err != nil {
-			t.Errorf("expected role binding to exist: %v", err)
-		}
 	})
 
 	t.Run("labels the workflow namespace of a control plane namespace", func(t *testing.T) {
@@ -2765,8 +2702,6 @@ func TestEnsurePrerequisites(t *testing.T) {
 			WithObjects(
 				makeNamespace("workflow-ns"),
 				makeServiceAccount("workflow-ns", "wf-sa"),
-				makeRole("workflow-ns", "wf-sa-role"),
-				makeRoleBinding("workflow-ns", "wf-sa", "wf-sa-role", "wf-sa-role-binding"),
 			).Build()
 		r := &Reconciler{Client: fc, Scheme: s}
 

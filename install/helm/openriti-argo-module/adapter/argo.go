@@ -18,6 +18,7 @@ import (
 
 	argoworkflow "github.com/openriti-platform/openriti/install/helm/openriti-argo-module/adapter/argotypes/workflow/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -132,6 +133,13 @@ func (b *ArgoBackend) Create(ctx context.Context, input RunInput) (CreateRunResp
 	}
 	uid := input.WorkflowRunUID
 	name := runName(uid)
+	serviceAccountName := workflow.Spec.ServiceAccountName
+	if serviceAccountName == "" {
+		serviceAccountName = "default"
+	}
+	if err := b.ensureTaskResultPermissions(ctx, name, serviceAccountName); err != nil {
+		return CreateRunResponse{}, false, fmt.Errorf("ensure workflow task result permissions: %w", err)
+	}
 	workflow.SetName(name)
 	workflow.SetNamespace(b.namespace)
 	labelsMap := workflow.GetLabels()
@@ -170,6 +178,26 @@ func (b *ArgoBackend) Create(ctx context.Context, input RunInput) (CreateRunResp
 		return createResponse(created, name), true, nil
 	}
 	return createResponse(created, name), false, nil
+}
+
+func (b *ArgoBackend) ensureTaskResultPermissions(ctx context.Context, runName, serviceAccountName string) error {
+	roleName := runName + "-taskresults"
+	role := &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{Name: roleName, Namespace: b.namespace},
+		Rules:      []rbacv1.PolicyRule{{APIGroups: []string{"argoproj.io"}, Resources: []string{"workflowtaskresults"}, Verbs: []string{"create", "patch"}}},
+	}
+	if _, err := b.kube.RbacV1().Roles(b.namespace).Create(ctx, role, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("create Role %q: %w", roleName, err)
+	}
+	roleBinding := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: roleName, Namespace: b.namespace},
+		Subjects:   []rbacv1.Subject{{Kind: "ServiceAccount", Name: serviceAccountName, Namespace: b.namespace}},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: roleName},
+	}
+	if _, err := b.kube.RbacV1().RoleBindings(b.namespace).Create(ctx, roleBinding, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("create RoleBinding %q: %w", roleName, err)
+	}
+	return nil
 }
 
 func createResponse(w *unstructured.Unstructured, ref string) CreateRunResponse {
